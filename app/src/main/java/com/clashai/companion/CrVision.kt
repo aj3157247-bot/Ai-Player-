@@ -23,7 +23,9 @@ class CrState(
     val allies: List<CrDet>,
     val enemies: List<CrDet>,
     /** The opponent's cards worked out so far from the units they played. */
-    val opponentCards: List<String> = emptyList()
+    val opponentCards: List<String> = emptyList(),
+    /** Cards identified in our own changing deck during this battle; incomplete until observed. */
+    val ownDeckCards: List<String> = emptyList()
 )
 
 /**
@@ -351,7 +353,7 @@ class CrVision(ctx: Context) {
         val enemies = tracked.second
         val towers = HashMap<String, Float>()
         for (n in tNames) towers[n] = hp[n] ?: -1f
-        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards)
+        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, deckSeen().sorted())
     }
 
     private fun isColoured(c: Crop): Boolean {
