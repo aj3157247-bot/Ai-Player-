@@ -3,12 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 android {
-    // GrokGameModule depends on a cloud/automation framework not present in this repository snapshot.
-    // Keep its source intact, but exclude it from this local-engine APK until that framework is ported.
-    sourceSets.getByName("main").java.exclude("**/GrokGameModule.kt")
     namespace = "com.aiplayer.companion"
     compileSdk = 35
+
     defaultConfig {
         applicationId = "com.aiplayer.companion"
         minSdk = 26
@@ -16,15 +15,28 @@ android {
         versionCode = 5
         versionName = "0.5.0"
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
-    buildFeatures { compose = true }
+
+    buildFeatures {
+        compose = true
+    }
 }
+
+// GrokGameModule.kt belongs to the cloud/automation prototype. Its framework
+// (BoardDetector and the cloud Agent API) has not been ported to this Android
+// app yet. Exclude it from Kotlin compilation without deleting its source.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    exclude("**/GrokGameModule.kt")
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
