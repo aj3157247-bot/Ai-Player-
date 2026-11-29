@@ -70,6 +70,9 @@ class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var c
     var hits = 1
     val scores = Array(2) { s -> DoubleArray(nUnits) { u -> det.scores[s][u].toDouble() } }
     val totalScores = Array(2) { s -> DoubleArray(nUnits) { u -> det.scores[s][u].toDouble() } }
+    /** The tile where it was first detected (a unit is first seen close to where it was deployed). */
+    val startX: Double = x
+    val startY: Double = y
 
     init {
         countSides(det)

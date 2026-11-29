@@ -22,6 +22,7 @@ class AutoTouchService : AccessibilityService() {
     private var markerView: TouchMarkerView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var markerToken = 0
+    private var badgeView: LearningBadgeView? = null
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
@@ -76,6 +77,41 @@ class AutoTouchService : AccessibilityService() {
         }
     }
 
+    /** Shows or hides the "learning" mark at the top of the screen (it never takes touches). */
+    private fun badge(on: Boolean, text: String) {
+        val wm = windowManager ?: return
+        mainHandler.post {
+            try {
+                if (!on) {
+                    badgeView?.let { if (it.parent != null) wm.removeView(it) }
+                    badgeView = null
+                    return@post
+                }
+                val view = badgeView ?: LearningBadgeView(this).also { badgeView = it }
+                view.setText(text)
+                if (view.parent == null) {
+                    val params = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT
+                    ).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        x = 24
+                        y = 10
+                    }
+                    wm.addView(view, params)
+                }
+            } catch (e: Exception) {
+                AdviceLog.error("نمایش نشانگر یادگیری ناموفق بود: ${e.message}")
+            }
+        }
+    }
+
     private fun tap(xFraction: Float, yFraction: Float, label: String, cardSelection: Boolean = false): Boolean {
         val dm = realDisplayMetrics()
         if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || xFraction !in 0.02f..0.98f || yFraction !in 0.02f..0.98f) {
@@ -115,6 +151,8 @@ class AutoTouchService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        try { badgeView?.let { if (it.parent != null) windowManager?.removeView(it) } } catch (_: Exception) { }
+        badgeView = null
         try { markerView?.let { if (it.parent != null) windowManager?.removeView(it) } } catch (_: Exception) { }
         markerView = null
         if (instance === this) instance = null
@@ -124,7 +162,12 @@ class AutoTouchService : AccessibilityService() {
     companion object {
         @Volatile var instance: AutoTouchService? = null
             private set
+        fun setLearningBadge(on: Boolean, text: String) {
+            instance?.badge(on, text)
+        }
+
         fun perform(action: GameAction): Boolean {
+            if (CrMode.learning) return false   // learning never touches the screen
             val service = instance ?: return false
             return if (action is GameAction.Tap) service.tap(action.x, action.y, action.label, action.cardSelection) else true
         }
@@ -154,5 +197,47 @@ private class TouchMarkerView(context: android.content.Context) : View(context) 
         val top = (py - 78f).coerceAtLeast(8f)
         canvas.drawRoundRect(left, top, left + width, top + 48f, 12f, 12f, bg)
         canvas.drawText(shown, left + 14f, top + 34f, text)
+    }
+}
+
+/** A small red "recording" mark: a blinking dot and the number of plays learned. */
+private class LearningBadgeView(context: android.content.Context) : View(context) {
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6B3261E.toInt() }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 30f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private var label = "در حال یادگیری"
+    private var on = true
+    private val tick = object : Runnable {
+        override fun run() {
+            on = !on
+            invalidate()
+            postDelayed(this, 600L)
+        }
+    }
+
+    fun setText(value: String) {
+        label = value
+        requestLayout()
+        invalidate()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        postDelayed(tick, 600L)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension((text.measureText(label) + 78f).toInt(), 56)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 28f, 28f, bg)
+        if (on) canvas.drawCircle(30f, height / 2f, 10f, dot)
+        canvas.drawText(label, 54f, height / 2f + 10f, text)
     }
 }

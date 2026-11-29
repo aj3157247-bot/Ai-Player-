@@ -1,0 +1,204 @@
+package com.aiplayer.companion
+
+import android.graphics.Bitmap
+
+enum class CrRunMode { PLAY, LEARN_SELF, LEARN_VIDEO }
+
+/** What the capture service is doing. In a learning mode nothing is ever touched. */
+object CrMode {
+    @Volatile var current: CrRunMode = CrRunMode.PLAY
+    val learning: Boolean get() = current != CrRunMode.PLAY
+}
+
+/**
+ * Watches a battle and learns from it, without touching anything: the user's own game, or a TV Royale replay.
+ *
+ * A play by the player at the bottom is seen when a hand card is gone and the next card took its place; where it
+ * was put is where the units of that card first show up. In a replay that shows no hand, and for the player at the
+ * top, a play is seen when new units of a card appear (the top player's plays are mirrored, so every play is
+ * remembered from the point of view of the player who made it).
+ */
+object CrObserver {
+    private class Pending(val card: CrCard, val t0: Double, val feats: FloatArray, val source: Int)
+
+    private var prev: CrState? = null
+    private var pending: Pending? = null
+    private val used = HashSet<Int>()
+    private var inBattle = false
+    private var started = false
+    private var startedAtMs = 0L
+    private var lastPlayCard = ""
+    private var lastPlayAt = 0.0
+    private var lastBirthCard = HashMap<Boolean, String>()
+    private var lastBirthAt = HashMap<Boolean, Double>()
+    private var unitCard: HashMap<String, CrCard?>? = null
+
+    /** Plays learned in this session. */
+    @Volatile var sessionPlays = 0
+        private set
+
+    private fun now(): Double = System.nanoTime() / 1e9
+
+    private fun cardOfUnit(data: CrData, unit: String): CrCard? {
+        var map = unitCard
+        if (map == null) {
+            map = HashMap()
+            val seen = HashMap<String, Int>()
+            val first = HashMap<String, CrCard>()
+            for (c in data.cards.values) for (u in c.units) {
+                seen[u] = (seen[u] ?: 0) + 1
+                first[u] = c
+            }
+            for ((u, n) in seen) map[u] = if (n == 1) first[u] else null
+            unitCard = map
+        }
+        return map[unit]
+    }
+
+    private fun units(list: List<CrDet>, flip: Boolean): List<CrFeatUnit> = list.map {
+        CrFeatUnit(if (flip) 17 - it.tx else it.tx, if (flip) 31 - it.ty else it.ty, it.unit.air, CrPlayMemory.weightOf(it.unit.name))
+    }
+
+    private fun featuresOf(st: CrState, bottom: Boolean): FloatArray =
+        if (bottom) CrPlayMemory.features(if (st.handVisible) st.elixir else -1, st.timeLeft, st.overtime, units(st.enemies, false), units(st.allies, false))
+        else CrPlayMemory.features(-1, st.timeLeft, st.overtime, units(st.allies, true), units(st.enemies, true))
+
+    private fun badge() {
+        val label = if (CrMode.current == CrRunMode.LEARN_VIDEO) "یادگیری از ویدئو" else "یادگیری از بازی من"
+        AutoTouchService.setLearningBadge(true, "$label • $sessionPlays حرکت")
+    }
+
+    fun observe(frame: Bitmap, mode: CrRunMode) {
+        val ctx = AiSettings.appContext ?: return
+        CrPlayMemory.init(ctx)
+        val v = CrBot.visionFor(ctx)
+        if (v == null) {
+            AdviceLog.error("موتور بینایی بارگذاری نشد؛ یادگیری انجام نمی‌شود")
+            return
+        }
+        if (!started) {
+            started = true
+            startedAtMs = System.currentTimeMillis()
+            sessionPlays = 0
+            CrPlayMemory.sessionStarted()
+            badge()
+        }
+        val st = try {
+            v.read(frame, mode == CrRunMode.LEARN_VIDEO)
+        } catch (e: Throwable) {
+            AdviceLog.error("خوانش تصویر در یادگیری خطا داد: " + (e.message ?: e.javaClass.simpleName))
+            return
+        }
+        val t = now()
+        if (!st.inBattle) {
+            if (inBattle) endBattle(v)
+            AdviceLog.info("در حال یادگیری؛ منتظر شروع بازی")
+            return
+        }
+        if (!inBattle) {
+            inBattle = true
+            used.clear()
+            pending = null
+            prev = null
+            for (tr in st.tracks) used.add(tr.id)
+            CrPlayMemory.battleStarted()
+        }
+        val bottomSource = if (mode == CrRunMode.LEARN_SELF) CrPlayMemory.SRC_SELF else CrPlayMemory.SRC_REPLAY_BOTTOM
+        val p = prev
+        if (st.handVisible && p != null && p.handVisible) detectHandPlay(p, st, t, bottomSource)
+        resolvePending(st, t, v.data)
+        if (!st.handVisible) births(st, t, v.data, true, bottomSource)
+        if (mode == CrRunMode.LEARN_VIDEO) births(st, t, v.data, false, CrPlayMemory.SRC_REPLAY_TOP)
+        prev = st
+        AdviceLog.info("در حال یادگیری | الکسیر " + (if (st.elixir >= 0) st.elixir.toString() else "؟") + " | حرکت‌های این جلسه: " + sessionPlays + " | کل: " + CrPlayMemory.count())
+    }
+
+    private fun detectHandPlay(p: CrState, st: CrState, t: Double, source: Int) {
+        if (pending != null) return
+        for (i in 0..3) {
+            val pa = p.handArt[i]
+            val ca = st.handArt[i]
+            if (pa.isBlank() || ca.isBlank() || pa == ca) continue
+            if (st.handArt.contains(pa)) continue          // the card only moved
+            val card = p.hand[i] ?: continue
+            val refill = p.next != null && st.hand[i] != null && st.hand[i]!!.name == p.next!!.name
+            val dropped = p.elixir >= 0 && st.elixir >= 0 && st.elixir <= p.elixir - Math.max(1, card.cost - 1)
+            if (!refill && !dropped) continue
+            if (card.name == lastPlayCard && t - lastPlayAt < 1.5) continue
+            lastPlayCard = card.name
+            lastPlayAt = t
+            pending = Pending(card, t, featuresOf(p, true), source)
+            return
+        }
+    }
+
+    private fun resolvePending(st: CrState, t: Double, data: CrData) {
+        val pd = pending ?: return
+        if (!pd.card.anywhere) {
+            var best: CrTrackInfo? = null
+            for (tr in st.tracks) {
+                if (!tr.ally || tr.id in used || tr.hits < 2) continue
+                if (tr.unit !in pd.card.units) continue
+                if (tr.born < pd.t0 - 1.2) continue
+                val b = best
+                if (b == null || tr.born < b.born) best = tr
+            }
+            val found = best
+            if (found != null) {
+                used.add(found.id)
+                save(pd.source, pd.card.name, Math.round(found.startX).toInt(), Math.min(Math.round(found.startY).toInt(), 14), pd.feats)
+                pending = null
+                return
+            }
+        }
+        if (t - pd.t0 > 3.0) {
+            // Played but not located (a spell, or its units were not seen): counted, but not used for placing.
+            save(pd.source, pd.card.name, -1, -1, pd.feats)
+            pending = null
+        }
+    }
+
+    /** A play seen from new units of a card: the bottom player's (no hand shown) or the top player's (mirrored). */
+    private fun births(st: CrState, t: Double, data: CrData, bottom: Boolean, source: Int) {
+        for (tr in st.tracks) {
+            if (tr.ally != bottom || tr.id in used || tr.hits < 3) continue
+            used.add(tr.id)
+            val card = cardOfUnit(data, tr.unit) ?: continue
+            if (card.anywhere) continue
+            if (lastBirthCard[bottom] == card.name && t - (lastBirthAt[bottom] ?: -10.0) < 1.5) continue
+            lastBirthCard[bottom] = card.name
+            lastBirthAt[bottom] = t
+            val sx = Math.round(tr.startX).toInt()
+            val sy = Math.round(tr.startY).toInt()
+            val tx = if (bottom) sx else 17 - sx
+            val ty = if (bottom) Math.min(sy, 14) else Math.min(31 - sy, 14)
+            save(source, card.name, tx.coerceIn(0, 17), ty.coerceIn(0, 14), featuresOf(st, bottom))
+        }
+    }
+
+    private fun save(source: Int, card: String, tx: Int, ty: Int, feats: FloatArray) {
+        val w = if (source == CrPlayMemory.SRC_SELF) 1.2f else 1.0f
+        val located = if (tx >= 0) 1f else 0.4f
+        CrPlayMemory.add(CrPlayMemory.Sample(source, card, tx, ty, feats, w * located, System.currentTimeMillis()))
+        sessionPlays++
+        badge()
+    }
+
+    private fun endBattle(v: CrVision) {
+        inBattle = false
+        pending = null
+        prev = null
+        v.reset()
+    }
+
+    /** The capture stopped: close the session and remove the on-screen mark. */
+    fun stop() {
+        if (started) CrPlayMemory.addLearningTime(System.currentTimeMillis() - startedAtMs)
+        started = false
+        inBattle = false
+        pending = null
+        prev = null
+        used.clear()
+        AutoTouchService.setLearningBadge(false, "")
+    }
+}

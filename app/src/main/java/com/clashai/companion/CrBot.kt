@@ -1,5 +1,6 @@
 package com.aiplayer.companion
 
+import android.content.Context
 import android.graphics.Bitmap
 
 object CrBot {
@@ -18,10 +19,27 @@ object CrBot {
     private var wasInBattle = false
     private const val MIN_READ_MS = 240L
 
+    /** The vision engine, shared with the learner. */
+    fun visionFor(ctx: Context): CrVision? {
+        var v = vision
+        if (v == null) {
+            try {
+                v = CrVision(ctx)
+                vision = v
+                policy = CrPolicy(v.data)
+            } catch (e: Throwable) {
+                return null
+            }
+        }
+        return v
+    }
+
     fun decide(frame: Bitmap): GameAction? {
+        if (CrMode.learning) return null   // learning only watches
         if (!enabled) return null
         val ctx = AiSettings.appContext ?: return null
         CrLearning.init(ctx)
+        CrPlayMemory.init(ctx)
         val now = System.currentTimeMillis()
         // The placement tap is released only by the Accessibility callback after
         // Android confirms that the card-selection gesture completed.
@@ -73,7 +91,9 @@ object CrBot {
             AdviceLog.info("$head | تشخیص کارت نامطمئن؛ حرکت انجام نشد")
             return GameAction.Wait
         }
-        val play = policy?.choose(st)
+        // What was learned from watching comes first, when it fits the situation well; else the built-in play.
+        val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
+        val play = learned ?: policy?.choose(st)
         if (play == null) {
             AdviceLog.info("$head | صبر")
             return GameAction.Wait

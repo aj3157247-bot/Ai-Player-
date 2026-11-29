@@ -20,10 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private var pendingMode = CrRunMode.PLAY
+
     private val capturePermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            CrBot.enabled = true
+            CrBot.enabled = pendingMode == CrRunMode.PLAY
             val service = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_MODE, pendingMode.name)
                 putExtra(ScreenCaptureService.EXTRA_RESULT, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
             }
@@ -35,32 +38,55 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AiSettings.appContext = applicationContext
         CrLearning.init(applicationContext)
+        CrPlayMemory.init(applicationContext)
         setContent {
             AiPlayerHome(
                 onEnableAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                onStartCapture = {
-                    if (AutoTouchService.instance == null) AdviceLog.error("ابتدا سرویس لمس Ai-Player را در تنظیمات دسترس‌پذیری فعال کن")
-                    else {
-                        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                        capturePermission.launch(manager.createScreenCaptureIntent())
-                    }
-                },
+                onStartCapture = { startMode(CrRunMode.PLAY) },
+                onStartLearning = { mode -> startMode(mode) },
                 onStopCapture = { stopService(Intent(this, ScreenCaptureService::class.java)) },
                 onMatchResult = { won -> CrLearning.finishMatch(won) }
             )
         }
     }
+
+    /** Starts the capture in a mode. The accessibility service is needed for the touch marks and the learning mark. */
+    private fun startMode(mode: CrRunMode) {
+        if (AutoTouchService.instance == null) {
+            AdviceLog.error("ابتدا سرویس Ai-Player را در تنظیمات دسترس‌پذیری فعال کن")
+            return
+        }
+        if (ScreenCaptureService.running) {
+            AdviceLog.error("اول «توقف» را بزن، بعد حالت دیگر را شروع کن")
+            return
+        }
+        pendingMode = mode
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        capturePermission.launch(manager.createScreenCaptureIntent())
+    }
+
+    override fun onResume() {
+        super.onResume()
+    }
 }
 
 @Composable
-private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStopCapture: () -> Unit, onMatchResult: (Boolean) -> Unit) {
+private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStartLearning: (CrRunMode) -> Unit, onStopCapture: () -> Unit, onMatchResult: (Boolean) -> Unit) {
     var localEnabled by remember { mutableStateOf(CrBot.enabled) }
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
     var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
     var learningEnabled by remember { mutableStateOf(CrLearning.isEnabled()) }
+    var running by remember { mutableStateOf(ScreenCaptureService.running) }
+    var mode by remember { mutableStateOf(CrMode.current) }
+    var stats by remember { mutableStateOf(CrPlayMemory.stats()) }
+    var useLearned by remember { mutableStateOf(CrPlayMemory.useLearned) }
     LaunchedEffect(Unit) {
         while (true) {
+            running = ScreenCaptureService.running
+            mode = CrMode.current
+            stats = CrPlayMemory.stats()
+            useLearned = CrPlayMemory.useLearned
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -100,10 +126,56 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("مرحله ۲: اتصال به بازی", style = MaterialTheme.typography.titleMedium)
                         Text("شروع را بزن و اجازهٔ ضبط صفحه را تأیید کن. سپس به Clash Royale برو. پردازش فقط روی دستگاه انجام می‌شود.")
-                        Button(onClick = onStartCapture, enabled = touchReady && localEnabled, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = onStartCapture, enabled = touchReady && localEnabled && !running, modifier = Modifier.fillMaxWidth()) {
                             Text("شروع تحلیل و لمس خودکار")
                         }
                         OutlinedButton(onClick = onStopCapture, modifier = Modifier.fillMaxWidth()) { Text("توقف فوری") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("یادگیری از مشاهده (جدا از لمس خودکار)", style = MaterialTheme.typography.titleMedium)
+                        Text("در این حالت ربات هیچ لمسی انجام نمی‌دهد و فقط می‌بیند. یک علامت قرمز بالای صفحه نشان می‌دهد که در حال یادگیری است. اول سرویس لمس (مرحله ۱) را فعال کن.", style = MaterialTheme.typography.bodySmall)
+                        if (running && CrMode.learning) {
+                            Text(
+                                if (mode == CrRunMode.LEARN_VIDEO) "● در حال یادگیری از ویدئو TV Royale" else "● در حال یادگیری از بازی خودم",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Button(onClick = { onStartLearning(CrRunMode.LEARN_SELF) }, enabled = touchReady && !running, modifier = Modifier.fillMaxWidth()) {
+                            Text("شروع یادگیری از بازی خودم")
+                        }
+                        Button(onClick = { onStartLearning(CrRunMode.LEARN_VIDEO) }, enabled = touchReady && !running, modifier = Modifier.fillMaxWidth()) {
+                            Text("شروع یادگیری از ویدئو TV Royale")
+                        }
+                        OutlinedButton(onClick = onStopCapture, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("توقف یادگیری") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("استفاده از یادگرفته‌ها در لمس خودکار")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = useLearned, onCheckedChange = { useLearned = it; CrPlayMemory.useLearned = it })
+                        }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("آمار یادگیری", style = MaterialTheme.typography.titleMedium)
+                        Text("حرکت‌های یادگرفته‌شده: ${stats.total}  (بازی من: ${stats.self} | ویدئو: ${stats.replayBottom} | حریف ویدئو: ${stats.replayTop})")
+                        Text("با محل مشخص: ${stats.located} | کارت‌های متفاوت: ${stats.distinctCards}")
+                        Text("جلسه‌های یادگیری: ${stats.sessions} | بازی‌های دیده‌شده: ${stats.battles} | مدت: ${stats.minutes} دقیقه")
+                        if (stats.topCards.isNotEmpty()) {
+                            Text("کارت‌های پرتکرار: " + stats.topCards.joinToString("، ") { it.first + "×" + it.second })
+                        }
+                        if (stats.total > 0) {
+                            Text("میانگین الکسیر هنگام گذاشتن کارت: ${"%.1f".format(stats.avgElixir)}")
+                            Text("خط چپ/راست: ${stats.leftPct}% / ${stats.rightPct}% | دفاعی: ${stats.defensePct}%")
+                        }
+                        Text(
+                            if (stats.total >= CrPlayMemory.MIN_TOTAL) "آماده برای استفاده در لمس خودکار" else "هنوز کم است؛ حداقل ${CrPlayMemory.MIN_TOTAL} حرکت لازم است (الان ${stats.total})",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OutlinedButton(onClick = { CrPlayMemory.clear(); stats = CrPlayMemory.stats() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("پاک کردن حافظهٔ یادگیری از مشاهده")
+                        }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

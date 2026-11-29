@@ -6,6 +6,19 @@ import android.graphics.Bitmap
 
 class CrDet(val unit: CrUnit, val ally: Boolean, val tx: Int, val ty: Int, val conf: Float)
 
+/** A followed unit as the learner sees it. */
+class CrTrackInfo(
+    val id: Int,
+    val unit: String,
+    val ally: Boolean,
+    val x: Double,
+    val y: Double,
+    val startX: Double,
+    val startY: Double,
+    val born: Double,
+    val hits: Int
+)
+
 class CrState(
     val inBattle: Boolean,
     val elixir: Int,
@@ -25,7 +38,11 @@ class CrState(
     /** The opponent's cards worked out so far from the units they played. */
     val opponentCards: List<String> = emptyList(),
     /** Own cards observed in this battle; can be partial until the cycle reveals all eight. */
-    val ownDeck: List<String> = emptyList()
+    val ownDeck: List<String> = emptyList(),
+    /** Every unit followed now, with where it was first seen (used by the learner). */
+    val tracks: List<CrTrackInfo> = emptyList(),
+    /** False in a replay that shows no hand or elixir bar. */
+    val handVisible: Boolean = true
 )
 
 /**
@@ -245,7 +262,7 @@ class CrVision(ctx: Context) {
         return n.toFloat() / (c.w * c.h)
     }
 
-    fun read(frame: Bitmap): CrState {
+    fun read(frame: Bitmap, replay: Boolean = false): CrState {
         val w = frame.width
         val h = frame.height
         val px = IntArray(w * h)
@@ -260,7 +277,8 @@ class CrVision(ctx: Context) {
         val barCrop = crop(px, w, h, elixirBar, CrGeo.bottom(elixirBar, w, h))
         val pink = pinkColumns(barCrop)
         val barShows = pink.any { it }
-        val inBattle = m != null && timerRead.second >= 0.95f && (elixirNum != null || barShows)
+        val handVisible = elixirNum != null || barShows
+        val inBattle = m != null && timerRead.second >= 0.95f && (handVisible || replay)
         if (!inBattle) {
             return CrState(false, 0, lastTimer, lastOvertime, listOf(null, null, null, null), listOf("", "", "", ""), null, BooleanArray(4), HashMap(hp), emptyList(), emptyList())
         }
@@ -273,7 +291,7 @@ class CrVision(ctx: Context) {
             lastOvertime = newOvertime
             lastTimer = newTimer
         }
-        val elixir = if (elixirNum != null && elixirNum <= 10) elixirNum else elixirFromBar(pink)
+        val elixir = if (!handVisible) -1 else if (elixirNum != null && elixirNum <= 10) elixirNum else elixirFromBar(pink)
 
         // --- Cards: the next card, then the four in hand.
         val cardRefs = ArrayList<FloatArray>()
@@ -358,7 +376,15 @@ class CrVision(ctx: Context) {
         val enemies = tracked.second
         val towers = HashMap<String, Float>()
         for (n in tNames) towers[n] = hp[n] ?: -1f
-        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, seen.toList())
+        val fav = opponent.favour()
+        val favIdx = HashSet<Int>()
+        for (u in data.units.indices) if (data.units[u].name in fav.first) favIdx.add(u)
+        val infos = ArrayList<CrTrackInfo>()
+        for (t in unitTracker.tracks) {
+            val u = if (t.ally) t.bestUnit(0, allyUnits, 0.0) else t.bestUnit(1, favIdx, fav.second.toDouble())
+            infos.add(CrTrackInfo(t.id, data.units[u].name, t.ally, t.x, t.y, t.startX, t.startY, t.born, t.hits))
+        }
+        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, seen.toList(), infos, handVisible)
     }
 
     private fun isColoured(c: Crop): Boolean {

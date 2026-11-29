@@ -36,10 +36,15 @@ class ScreenCaptureService : Service() {
             return START_NOT_STICKY
         }
         if (projection != null) return START_STICKY
+        CrMode.current = try {
+            CrRunMode.valueOf(intent?.getStringExtra(EXTRA_MODE) ?: CrRunMode.PLAY.name)
+        } catch (_: Exception) {
+            CrRunMode.PLAY
+        }
         createNotificationChannel()
         val notification = Notification.Builder(this, CHANNEL)
             .setContentTitle("Ai-Player فعال است")
-            .setContentText("تحلیل محلی بازی؛ برای توقف برنامه را باز کنید")
+            .setContentText(if (CrMode.learning) "فقط یادگیری از مشاهده؛ هیچ لمسی انجام نمی‌شود" else "تحلیل محلی بازی؛ برای توقف برنامه را باز کنید")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
             .build()
@@ -60,7 +65,9 @@ class ScreenCaptureService : Service() {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
             startCapture()
-            AdviceLog.info("تصویر زنده فعال شد؛ منتظر ورود به نبرد کلش رویال")
+            running = true
+            if (CrMode.learning) AutoTouchService.setLearningBadge(true, "در حال یادگیری")
+            AdviceLog.info(if (CrMode.learning) "یادگیری فعال شد؛ بازی کن یا ویدئو را پخش کن (هیچ لمسی انجام نمی‌شود)" else "تصویر زنده فعال شد؛ منتظر ورود به نبرد کلش رویال")
         } catch (e: Exception) {
             AdviceLog.error("شروع دریافت تصویر ناموفق بود: ${e.message}")
             stopSelf()
@@ -86,7 +93,9 @@ class ScreenCaptureService : Service() {
                 image.close()
                 handler?.post {
                     try {
-                        if (CrBot.enabled) {
+                        if (CrMode.learning) {
+                            CrObserver.observe(bitmap, CrMode.current)
+                        } else if (CrBot.enabled) {
                             val action = CrBot.decide(bitmap)
                             if (action != null && action !is GameAction.Wait) {
                                 if (!AutoTouchService.perform(action)) {
@@ -141,6 +150,9 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
+        CrObserver.stop()
+        CrMode.current = CrRunMode.PLAY
         CrBot.enabled = false
         CrBot.cancelPendingTouch()
         CrBot.resetSession()
@@ -157,6 +169,9 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.aiplayer.companion.STOP_CAPTURE"
         const val EXTRA_RESULT = "capture_result"
         const val EXTRA_DATA = "capture_data"
+        const val EXTRA_MODE = "capture_mode"
+        /** True while the capture service runs (for the buttons). */
+        @Volatile var running: Boolean = false
         private const val CHANNEL = "ai_player_capture"
         private const val NOTIFICATION_ID = 701
     }
