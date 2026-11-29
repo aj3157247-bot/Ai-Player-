@@ -72,8 +72,6 @@ class CrPolicy(private val data: CrData) {
     private fun isSpell(c: CrCard) = c.anywhere && c.name in spellRadius
 
     fun choose(st: CrState): CrPlay? {
-        val builtin = CrActions.choose(st, rnd)
-        if (builtin != null) return builtin
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
             st.ready[i] && c != null && c.cost <= st.elixir && !CrActions.covered(c.name)
@@ -156,7 +154,12 @@ class CrPolicy(private val data: CrData) {
             }
         }
 
-        // 3. Attack or save elixir.
+        // 3. Built-in card-specific actions are considered only after the threat-aware
+        // spell and defence passes above, so a scripted attack cannot pre-empt an urgent defence.
+        val builtin = CrActions.choose(st, rnd)
+        if (builtin != null) return builtin
+
+        // 4. Attack or save elixir.
         val opening = st.timeLeft >= 160 && st.allies.isEmpty()
         val needElixir = if (opening) 7 else if (dbl) 7 else 9
         val lh = st.towers["left_enemy_princess"] ?: -1f

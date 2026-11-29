@@ -397,8 +397,8 @@ class CrVision(ctx: Context) {
                 var bonus = 0f
                 val l0 = lastCards[0]
                 if (pos == 0) {
-                    if (lastCards[0] == key) bonus = 0.1f
-                } else if (lastCards[pos] == key || l0 == key) bonus = 0.1f
+                    if (lastCards[0] == key) bonus = 0.025f
+                } else if (lastCards[pos] == key || l0 == key) bonus = 0.025f
                 val cur = best[key]
                 if (cur == null || s + bonus > cur.sim) best[key] = Cand(pos, key, data.artNames[artIdx[j]], s + bonus)
             }
@@ -412,7 +412,8 @@ class CrVision(ctx: Context) {
             if (done[c.pos]) continue
             if (c.key != "blank" && c.key in used) continue
             done[c.pos] = true
-            if (c.key == "blank" || c.sim < 0.55f) {
+            // Prefer an unknown slot over confidently inventing a card from a weak match.
+            if (c.key == "blank" || c.sim < 0.60f) {
                 out[c.pos] = null
             } else {
                 out[c.pos] = c.art

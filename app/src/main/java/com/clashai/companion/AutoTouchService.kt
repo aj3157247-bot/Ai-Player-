@@ -59,7 +59,7 @@ class AutoTouchService : AccessibilityService() {
                     if (token == markerToken) {
                         try { if (view.parent != null) wm.removeView(view) } catch (_: Exception) { }
                     }
-                }, 700L)
+                }, 1800L)
             } catch (e: Exception) {
                 AdviceLog.error("نمایش نشانگر لمس ناموفق بود: ${e.message}")
             }
@@ -70,6 +70,7 @@ class AutoTouchService : AccessibilityService() {
         val dm = resources.displayMetrics
         if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || xFraction !in 0.02f..0.98f || yFraction !in 0.02f..0.98f) {
             AdviceLog.error("لمس لغو شد: مختصات خارج از محدودهٔ امن است")
+            CrBot.onTouchResult(label, false)
             return false
         }
         val x = xFraction * dm.widthPixels
@@ -79,14 +80,18 @@ class AutoTouchService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 85))
             .build()
-        return dispatchGesture(gesture, object : GestureResultCallback() {
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 AdviceLog.info("لمس اجرا شد: $label | x=${x.toInt()} y=${y.toInt()}")
+                CrBot.onTouchResult(label, true)
             }
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 AdviceLog.error("لمس لغو شد: $label")
+                CrBot.onTouchResult(label, false)
             }
         }, mainHandler)
+        if (!accepted) CrBot.onTouchResult(label, false)
+        return accepted
     }
 
     override fun onDestroy() {
@@ -100,7 +105,11 @@ class AutoTouchService : AccessibilityService() {
         @Volatile var instance: AutoTouchService? = null
             private set
         fun perform(action: GameAction): Boolean {
-            val service = instance ?: return false
+            val service = instance
+            if (service == null) {
+                if (action is GameAction.Tap) CrBot.onTouchResult(action.label, false)
+                return false
+            }
             return if (action is GameAction.Tap) service.tap(action.x, action.y, action.label) else true
         }
     }
@@ -111,23 +120,28 @@ private class TouchMarkerView(context: android.content.Context) : View(context) 
     private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; strokeWidth = 4f }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 34f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC202020.toInt() }
-    private var px = 0f
-    private var py = 0f
-    private var label = "لمس"
+    private data class Mark(val x: Float, val y: Float, val label: String)
+    private val marks = ArrayList<Mark>()
 
-    fun update(x: Float, y: Float, value: String) { px = x; py = y; label = value; invalidate() }
+    fun update(x: Float, y: Float, value: String) {
+        marks.add(Mark(x, y, value))
+        while (marks.size > 4) marks.removeAt(0)
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val r = 31f
-        canvas.drawCircle(px, py, r, ring)
-        canvas.drawLine(px - 45f, py, px + 45f, py, cross)
-        canvas.drawLine(px, py - 45f, px, py + 45f, cross)
-        val shown = label.take(34)
-        val width = min(560f, text.measureText(shown) + 28f)
-        val left = (px - width / 2f).coerceIn(8f, (this.width - width - 8f).coerceAtLeast(8f))
-        val top = (py - 78f).coerceAtLeast(8f)
-        canvas.drawRoundRect(left, top, left + width, top + 48f, 12f, 12f, bg)
-        canvas.drawText(shown, left + 14f, top + 34f, text)
+        for ((index, mark) in marks.withIndex()) {
+            val r = if (index == marks.lastIndex) 31f else 23f
+            canvas.drawCircle(mark.x, mark.y, r, ring)
+            canvas.drawLine(mark.x - 45f, mark.y, mark.x + 45f, mark.y, cross)
+            canvas.drawLine(mark.x, mark.y - 45f, mark.x, mark.y + 45f, cross)
+            val shown = mark.label.take(34)
+            val width = min(560f, text.measureText(shown) + 28f)
+            val left = (mark.x - width / 2f).coerceIn(8f, (this.width - width - 8f).coerceAtLeast(8f))
+            val top = (mark.y - 78f - index * 52f).coerceAtLeast(8f)
+            canvas.drawRoundRect(left, top, left + width, top + 48f, 12f, 12f, bg)
+            canvas.drawText(shown, left + 14f, top + 34f, text)
+        }
     }
 }

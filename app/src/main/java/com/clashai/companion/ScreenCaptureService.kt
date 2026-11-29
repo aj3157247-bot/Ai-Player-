@@ -140,6 +140,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         CrBot.enabled = false
+        CrBot.cancelPendingTouch()
         display?.release(); display = null
         reader?.close(); reader = null
         projection?.stop(); projection = null

@@ -9,8 +9,12 @@ object CrBot {
     private var failures = 0
     private var lastReadAt = 0L
     private var lastInBattle = false
-    private var queuedTap: GameAction? = null
-    private var queuedAt = 0L
+    @Volatile private var queuedTap: GameAction? = null
+    @Volatile private var queuedAt = 0L
+    @Volatile private var waitingCardGesture = false
+    @Volatile private var pendingPlacement: GameAction.Tap? = null
+    private var stableHandSig = ""
+    private var stableHandReads = 0
     private var noPlayUntil = 0L
     private var lastHandSig = ""
     private var lastElixir = 0
@@ -30,6 +34,8 @@ object CrBot {
             }
             return GameAction.Wait
         }
+        // Never send the placement gesture until Android confirms that the card gesture completed.
+        if (waitingCardGesture) return GameAction.Wait
         if (now - lastReadAt < MIN_READ_MS) return if (lastInBattle) GameAction.Wait else null
         var v = vision
         if (v == null) {
@@ -67,6 +73,10 @@ object CrBot {
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
         val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$opp"
         val sig = st.handArt.joinToString(",")
+        if (sig.isNotBlank() && sig == stableHandSig) stableHandReads++ else {
+            stableHandSig = sig
+            stableHandReads = 1
+        }
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")
             return GameAction.Wait
@@ -74,6 +84,10 @@ object CrBot {
         // Fail safe: never play a guessed card when any of the four hand slots is not recognised.
         if (st.hand.size < 4 || (0..3).any { st.hand[it] == null }) {
             AdviceLog.info("$head | تشخیص کارت نامطمئن؛ حرکت انجام نشد")
+            return GameAction.Wait
+        }
+        if (stableHandReads < 2) {
+            AdviceLog.info("$head | در حال تأیید تشخیص کارت‌ها")
             return GameAction.Wait
         }
         val play = policy?.choose(st)
@@ -93,10 +107,33 @@ object CrBot {
         }
         lastHandSig = sig
         lastElixir = st.elixir
-        queuedTap = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
-        queuedAt = now + 260L
-        noPlayUntil = now + 1400L
-        AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note}")
+        pendingPlacement = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
+        queuedTap = null
+        waitingCardGesture = true
+        noPlayUntil = now + 1800L
+        AdviceLog.info("$head | ابتدا انتخاب کارت ${st.hand[play.handIndex]?.name}; سپس ${play.note}")
         return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}")
+    }
+
+    /** Called by AccessibilityService only after Android reports the card gesture result. */
+    fun cancelPendingTouch() {
+        queuedTap = null
+        pendingPlacement = null
+        waitingCardGesture = false
+    }
+
+    fun onTouchResult(label: String, completed: Boolean) {
+        if (!label.startsWith("انتخاب کارت")) return
+        if (completed) {
+            queuedTap = pendingPlacement
+            queuedAt = System.currentTimeMillis() + 420L
+            AdviceLog.info("انتخاب کارت انجام شد؛ در انتظار اجرای محل استقرار")
+        } else {
+            queuedTap = null
+            pendingPlacement = null
+            AdviceLog.error("انتخاب کارت اجرا نشد؛ لمس محل استقرار لغو شد")
+        }
+        pendingPlacement = null
+        waitingCardGesture = false
     }
 }
