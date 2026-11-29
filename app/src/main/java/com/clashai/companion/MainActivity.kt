@@ -58,11 +58,13 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
     var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
+    var learningEnabled by remember { mutableStateOf(CrLearning.isEnabled()) }
     LaunchedEffect(Unit) {
         while (true) {
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
+            learningEnabled = CrLearning.isEnabled()
             kotlinx.coroutines.delay(700)
         }
     }
@@ -113,9 +115,18 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("حافظهٔ یادگیری مسابقات", style = MaterialTheme.typography.titleMedium)
+                        Text("مرکز یادگیری ترکیبی", style = MaterialTheme.typography.titleMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("فعال‌سازی ثبت تجربه و یادگیری")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = learningEnabled, onCheckedChange = {
+                                learningEnabled = it
+                                CrLearning.setEnabled(it)
+                                learningStatus = CrLearning.summary()
+                            })
+                        }
                         Text(learningStatus, style = MaterialTheme.typography.bodySmall)
-                        Text("پس از پایان هر مسابقه نتیجه را ثبت کن تا ترجیح کارت‌ها در نقش دفاع، حمله و چرخه به‌تدریج تنظیم شود. نتیجه به‌صورت خودکار حدس زده نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Text("در این نسخه، حرکت‌های تأییدشدهٔ Ai-Player و نتیجهٔ مسابقه در حافظهٔ محلی ثبت می‌شوند و ترجیح کارت‌ها را به‌صورت محدود تنظیم می‌کنند. تحلیل مستقیم Replayهای TV Royale و آموزش مدل عصبی هنوز در مرحلهٔ بعدی است.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onMatchResult(true); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت برد") }
                             OutlinedButton(onClick = { onMatchResult(false); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت باخت") }
