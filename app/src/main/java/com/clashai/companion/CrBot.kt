@@ -57,9 +57,8 @@ object CrBot {
             val c = st.hand[i]
             if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.ready[i]) "✓" else "")
         }
-        val opp = if (st.opponentCards.isEmpty()) "" else " | دک شناسایی‌شده حریف: " + st.opponentCards.joinToString(",")
-        val own = if (st.ownDeckCards.isEmpty()) "" else " | دک خودیِ دیده‌شده: " + st.ownDeckCards.joinToString(",")
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$own$opp"
+        val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$opp"
         val sig = st.handArt.joinToString(",")
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")

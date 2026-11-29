@@ -58,37 +58,9 @@ class CrPolicy(private val data: CrData) {
         return best
     }
 
-    private fun unitsOf(card: CrCard): List<CrUnit> =
-        card.units.mapNotNull { name -> data.units.firstOrNull { it.name == name } }
-
-    private data class DeckProfile(
-        val cycle: Boolean,
-        val beatdown: Boolean,
-        val siege: Boolean,
-        val bait: Boolean,
-        val air: Boolean,
-        val averageCost: Float,
-        val knownCount: Int
-    )
-
-    /** Profile is rebuilt from cards actually seen this battle; no fixed player deck is assumed. */
-    private fun profile(st: CrState): DeckProfile {
-        val names = (st.ownDeckCards + st.hand.mapNotNull { it?.name } + listOfNotNull(st.next?.name)).toSet()
-        val cards = names.mapNotNull { data.cards[it] }
-        val avg = if (cards.isEmpty()) 4f else cards.map { it.cost }.average().toFloat()
-        val has: (String) -> Boolean = { it in names }
-        val siege = has("mortar") || has("x_bow")
-        val bait = listOf("goblin_barrel", "skeleton_army", "goblin_gang", "princess", "rascals").count { has(it) } >= 2
-        val air = has("lava_hound") || has("balloon") || has("electro_dragon") || has("lava_pup")
-        val beatdown = listOf("golem", "giant", "electro_giant", "goblin_giant", "lava_hound").any { has(it) }
-        val cycle = avg <= 3.15f && cards.size >= 4 && !beatdown && !siege
-        return DeckProfile(cycle, beatdown, siege, bait, air, avg, cards.size)
-    }
-
-    private fun cardCanHitAir(card: CrCard): Boolean {
-        if (isSpell(card)) return true
-        val us = unitsOf(card)
-        return us.isEmpty() || us.any { it.target.isBlank() || it.target == "all" || it.target == "air" || it.air }
+    private fun unitOf(card: CrCard): CrUnit? {
+        val n = card.units.firstOrNull() ?: return null
+        return data.units.firstOrNull { it.name == n }
     }
 
     private fun weight(d: CrDet): Int = when {
@@ -102,16 +74,12 @@ class CrPolicy(private val data: CrData) {
     fun choose(st: CrState): CrPlay? {
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
-            st.ready[i] && c != null && c.cost <= st.elixir
+            st.ready[i] && c != null && c.cost <= st.elixir && !CrActions.covered(c.name)
         }
         if (playable.isEmpty()) return null
         val dbl = st.overtime || (st.timeLeft in 0..60)
         val enemies = st.enemies
         val threats = enemies.filter { it.ty <= 16 }
-        val deck = profile(st)
-        val opponentCards = st.opponentCards.toSet()
-        val opponentAirThreat = opponentCards.any { it in setOf("lava_hound", "balloon", "lava_pup", "phoenix") }
-        val opponentHeavyThreat = opponentCards.any { it in tanks || it in setOf("goblin_giant", "royal_giant") }
 
         // 1. A spell that hits enough enemy units.
         var bestSpell: CrPlay? = null
@@ -162,25 +130,17 @@ class CrPolicy(private val data: CrData) {
                 for (i in playable) {
                     val c = st.hand[i]!!
                     if (isSpell(c) || c.anywhere) continue
-                    val cardUnits = unitsOf(c)
-                    val hitsAir = cardCanHitAir(c)
-                    if (air && !hitsAir) continue
+                    val u = unitOf(c)
+                    val hitsAir = u == null || u.target == "all" || u.target == "air" || u.target == ""
+                    if (air && !hitsAir && u != null && !u.building) continue
+                    if (air && u != null && u.building && !hitsAir) continue
                     var score = 10f - Math.abs(c.cost - desired)
                     if (c.name in tanks) score -= 4f
-                    if (cardUnits.any { it.building } && !air) score += if (target.unit.name in winCons) 4f else 1.5f
-                    if (air && cardUnits.any { it.target == "air" || it.target == "all" }) score += 2f
-                    if (!air && cardUnits.any { it.target == "ground" }) score += 1f
-                    // When their revealed deck contains an air/heavy win condition, value the matching
-                    // defensive answer more highly without assuming the opponent has a fixed archetype.
-                    if (opponentAirThreat && cardCanHitAir(c)) score += 0.8f
-                    if (opponentHeavyThreat && cardUnits.any { it.building }) score += 0.8f
-                    // Cheap cycle decks should retain a low-cost answer when the threat is not immediate.
-                    if (deck.cycle && c.cost <= 3) score += 1.2f
-                    if (deck.beatdown && c.cost >= 4 && cardUnits.any { it.building }) score += 0.8f
-                    val tile: IntArray = if (cardUnits.any { it.building }) {
+                    if (u != null && u.building && !air) score += 1f
+                    val tile: IntArray = if (u != null && u.building) {
                         intArrayOf(if (leftLane) 8 else 9, 10)
                     } else {
-                        val ranged = cardUnits.any { it.target == "all" || it.target == "air" } && c.cost <= 5 && c.name !in tanks
+                        val ranged = u != null && (u.target == "all" || u.target == "air") && c.cost <= 5 && c.name !in tanks
                         val y = if (ranged) 8 else (target.ty - 2).coerceIn(9, 12)
                         intArrayOf(if (leftLane) 5 else 12, y)
                     }
@@ -201,20 +161,7 @@ class CrPolicy(private val data: CrData) {
 
         // 4. Attack or save elixir.
         val opening = st.timeLeft >= 160 && st.allies.isEmpty()
-        // Different player decks require different pacing; thresholds adapt to the cards seen this match.
-        val baseNeed = when {
-            deck.cycle -> 6
-            deck.siege -> 7
-            deck.beatdown -> 9
-            deck.bait -> 7
-            deck.air -> 8
-            else -> 8
-        }
-        val needElixir = when {
-            opening -> if (deck.beatdown) 8 else 6
-            dbl -> (baseNeed - 1).coerceAtLeast(5)
-            else -> baseNeed
-        }
+        val needElixir = if (opening) 7 else if (dbl) 7 else 9
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         val leftWeak = when {
@@ -231,16 +178,7 @@ class CrPolicy(private val data: CrData) {
                 var pick = -1
                 for (i in playable) {
                     val c = st.hand[i]!!
-                    if (c.name in winCons && !isSpell(c) && !c.anywhere) {
-                        val score = (if (deck.cycle) 5 - c.cost else c.cost) +
-                            (if (deck.beatdown && c.name in tanks) 2 else 0)
-                        val oldScore = if (pick < 0) Int.MIN_VALUE else {
-                            val old = st.hand[pick]!!
-                            (if (deck.cycle) 5 - old.cost else old.cost) +
-                                (if (deck.beatdown && old.name in tanks) 2 else 0)
-                        }
-                        if (pick < 0 || score > oldScore) pick = i
-                    }
+                    if (c.name in winCons && !isSpell(c) && !c.anywhere && (pick < 0 || c.cost > st.hand[pick]!!.cost)) pick = i
                 }
                 if (pick >= 0) {
                     val p = nearestPlaceable(laneX, 14)
@@ -260,12 +198,7 @@ class CrPolicy(private val data: CrData) {
                     val c = st.hand[i]!!
                     if (isSpell(c) || c.anywhere) continue
                     if (c.name in winCons) continue
-                    val candidateScore = (if (deck.cycle) 4 - c.cost else c.cost) +
-                        (if (c.name in winCons) -3 else 0)
-                    val currentScore = if (support < 0) Int.MIN_VALUE else
-                        (if (deck.cycle) 4 - st.hand[support]!!.cost else st.hand[support]!!.cost) +
-                        (if (st.hand[support]!!.name in winCons) -3 else 0)
-                    if (support < 0 || candidateScore > currentScore) support = i
+                    if (support < 0 || c.cost > st.hand[support]!!.cost) support = i
                 }
                 if (support >= 0 && front != null) {
                     val p = nearestPlaceable(laneX, (front.ty - 3).coerceIn(2, 13))
