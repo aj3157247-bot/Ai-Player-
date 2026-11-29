@@ -1,0 +1,512 @@
+package com.aiplayer.companion
+
+import ai.onnxruntime.OrtEnvironment
+import android.content.Context
+import android.graphics.Bitmap
+
+class CrDet(val unit: CrUnit, val ally: Boolean, val tx: Int, val ty: Int, val conf: Float)
+
+class CrState(
+    val inBattle: Boolean,
+    val elixir: Int,
+    /** Seconds left, -1 when unknown. */
+    val timeLeft: Int,
+    val overtime: Boolean,
+    /** The four cards in hand, left to right (null: empty or not recognised). */
+    val hand: List<CrCard?>,
+    val handArt: List<String>,
+    val next: CrCard?,
+    /** Whether each hand card is drawn in colour (playable). */
+    val ready: BooleanArray,
+    /** Tower HP by name: -1 unknown (standing), 0 destroyed. */
+    val towers: Map<String, Float>,
+    val allies: List<CrDet>,
+    val enemies: List<CrDet>
+)
+
+/**
+ * Where the parts of a Clash Royale battle are on this phone. The Windows project reads a 368 x 652 picture of a
+ * 720 x 1280 screen; this phone is taller, so each part of the picture is mapped to the real screen separately:
+ * the bottom block (cards, elixir) is anchored to the bottom centre, the timer to the top right, and the arena
+ * (towers, units) is one uniformly scaled grid. Measured on 1080 x 2408 screenshots and verified with the
+ * original models (elixir, timer, tower HP and card art were all read correctly).
+ */
+object CrGeo {
+    const val REF_W = 368f
+    const val REF_H = 652f
+
+    fun bottom(b: FloatArray, w: Int, h: Int): FloatArray {
+        val u = 3.1f * w / 1080f
+        return floatArrayOf(w / 2f + u * (b[0] - 184f), h - u * (REF_H - b[1]), w / 2f + u * (b[2] - 184f), h - u * (REF_H - b[3]))
+    }
+
+    fun top(b: FloatArray, w: Int, h: Int): FloatArray {
+        val k = w / 1080f
+        val u = 3.1f * k
+        return floatArrayOf(w - u * (REF_W - b[0]), u * b[1] - 20f * k, w - u * (REF_W - b[2]), u * b[3] - 20f * k)
+    }
+
+    private fun arenaScale(w: Int) = 3.37f * w / 1080f
+    private fun arenaOx(w: Int) = -78f * w / 1080f
+    private fun arenaOy(h: Int) = 70f * h / 2408f
+
+    fun arena(b: FloatArray, w: Int, h: Int): FloatArray {
+        val s = arenaScale(w)
+        val ox = arenaOx(w)
+        val oy = arenaOy(h)
+        return floatArrayOf(ox + s * b[0], oy + s * b[1], ox + s * b[2], oy + s * b[3])
+    }
+
+    /** Centre of an arena tile (tiles count from the bottom left), as fractions of the screen. */
+    fun tileCenter(tx: Int, ty: Int, w: Int, h: Int): FloatArray {
+        val xd = 65.5f + (tx + 0.5f) * 32.56f
+        val yd = 1280f - 284.9f - (ty + 0.5f) * 26.23f
+        val xr = xd * REF_W / 720f
+        val yr = yd * REF_H / 1280f
+        val r = arena(floatArrayOf(xr, yr, xr, yr), w, h)
+        return floatArrayOf(r[0] / w, r[1] / h)
+    }
+
+    /** Centre of the hand card i (0..3), as fractions of the screen. */
+    fun handCenter(i: Int, w: Int, h: Int): FloatArray {
+        val x0 = 87f + i * 66f
+        val r = bottom(floatArrayOf(x0 + 30.5f, 546f + 38f, x0 + 30.5f, 546f + 38f), w, h)
+        return floatArrayOf(r[0] / w, r[1] / h)
+    }
+}
+
+class CrVision(ctx: Context) {
+    val data = CrData(ctx)
+    private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
+    private val cardModel = load(ctx, "card_embedder")
+    private val elixirModel = load(ctx, "elixir_digits")
+    private val timerModel = load(ctx, "timer_digits")
+    private val hpModel = load(ctx, "tower_hp_digits")
+    private val unitModel = load(ctx, "units_tiles")
+
+    private fun load(ctx: Context, name: String): CrModel =
+        CrModel(env, ctx.assets.open("crbot/$name.onnx").use { it.readBytes() })
+
+    // Reference boxes (left, top, right, bottom) in the 368 x 652 picture.
+    private val nextBox = floatArrayOf(27f, 610f, 55f, 645f)
+    private val handBoxes = Array(4) { i -> floatArrayOf(87f + i * 66f, 546f, 87f + i * 66f + 61f, 546f + 76f) }
+    private val elixirBar = floatArrayOf(100f, 630f, 360f, 641f)
+    private val elixirNumber = floatArrayOf(100f, 618f, 132f, 646f)
+    private val timerBox = floatArrayOf(304f, 31f, 368f, 68f)
+    private val towerBoxes = linkedMapOf(
+        "left_enemy_princess" to floatArrayOf(65f, 104f, 130f, 132f),
+        "right_enemy_princess" to floatArrayOf(245f, 104f, 310f, 132f),
+        "left_ally_princess" to floatArrayOf(65f, 400f, 130f, 430f),
+        "right_ally_princess" to floatArrayOf(245f, 400f, 310f, 430f),
+        "enemy_king" to floatArrayOf(147f, 37f, 221f, 64f),
+        "ally_king" to floatArrayOf(147f, 488f, 221f, 515f)
+    )
+    private val towerTiles = mapOf(
+        "left_enemy_princess" to intArrayOf(2, 24, 4, 26),
+        "right_enemy_princess" to intArrayOf(13, 24, 15, 26),
+        "left_ally_princess" to intArrayOf(2, 5, 4, 7),
+        "right_ally_princess" to intArrayOf(13, 5, 15, 7),
+        "enemy_king" to intArrayOf(7, 27, 10, 30),
+        "ally_king" to intArrayOf(7, 1, 10, 4)
+    )
+
+    // Memory of the battle so far.
+    private var lastCards: Array<String?> = arrayOfNulls(5)
+    private val seen = LinkedHashSet<String>()
+    private val hp = HashMap<String, Float>()
+    private val hpPending = HashMap<String, Float>()
+    private val unseenSince = HashMap<String, Long>()
+    private var lastTimer = -1
+    private var lastOvertime = false
+
+    fun reset() {
+        lastCards = arrayOfNulls(5)
+        seen.clear()
+        hp.clear()
+        hpPending.clear()
+        unseenSince.clear()
+        lastTimer = -1
+        lastOvertime = false
+    }
+
+    /** Cards seen in hand so far this battle: the deck, once all 8 have shown up. */
+    fun deckSeen(): Set<String> = seen
+
+    private class Crop(val bytes: ByteArray, val w: Int, val h: Int)
+
+    private fun crop(px: IntArray, w: Int, h: Int, ref: FloatArray, rect: FloatArray): Crop {
+        val cw = Math.round(ref[2] - ref[0])
+        val ch = Math.round(ref[3] - ref[1])
+        return Crop(CrImg.sample(px, w, h, rect[0], rect[1], rect[2], rect[3], cw, ch), cw, ch)
+    }
+
+    /** Reads the text of each crop with a digit (CTC) model: (text, confidence). */
+    private fun readText(model: CrModel, crops: List<Crop>, chars: String): List<Pair<String, Float>> {
+        val n = crops.size
+        val ch = model.inH
+        val cw = model.inW
+        val batch = ByteArray(n * ch * cw * 3)
+        for (i in 0 until n) {
+            val c = crops[i]
+            for (y in 0 until Math.min(c.h, ch)) {
+                System.arraycopy(c.bytes, y * c.w * 3, batch, ((i * ch + y) * cw) * 3, Math.min(c.w, cw) * 3)
+            }
+        }
+        val (probs, shape) = model.run(batch, n, ch, cw)
+        val steps = shape[1].toInt()
+        val classes = shape[2].toInt()
+        val out = ArrayList<Pair<String, Float>>()
+        for (i in 0 until n) {
+            val off = i * steps * classes
+            val sb = StringBuilder()
+            var prev = 0
+            var conf = 1f
+            var run = 0f
+            for (t in 0 until steps) {
+                var best = 0
+                var bp = probs[off + t * classes]
+                for (c in 1 until classes) {
+                    val v = probs[off + t * classes + c]
+                    if (v > bp) {
+                        bp = v
+                        best = c
+                    }
+                }
+                if (best != prev) {
+                    if (prev != 0) conf = Math.min(conf, run)
+                    run = 0f
+                    if (best != 0) sb.append(chars[best - 1])
+                }
+                if (best != 0) run = Math.max(run, bp)
+                prev = best
+            }
+            if (prev != 0) conf = Math.min(conf, run)
+            out.add(Pair(sb.toString(), conf))
+        }
+        return out
+    }
+
+    private fun number(r: Pair<String, Float>): Int? =
+        if (r.first.isNotEmpty() && r.second >= 0.8f) r.first.toIntOrNull() else null
+
+    private val timerRegex = Regex("(\\+?)(\\d):([0-5]\\d)")
+
+    private fun isPinkOrPale(r: Int, g: Int, b: Int): Boolean {
+        val pink = r > 140 && b > 150 && g < 150 && r - g > 50
+        val pale = r > 220 && b > 220 && g > 160 && g < 242
+        return pink || pale
+    }
+
+    /** For each column of the elixir bar crop: mostly the pink fill? */
+    private fun pinkColumns(c: Crop): BooleanArray {
+        val cols = BooleanArray(c.w)
+        for (x in 0 until c.w) {
+            var n = 0
+            for (y in 0 until c.h) {
+                val o = (y * c.w + x) * 3
+                if (isPinkOrPale(c.bytes[o].toInt() and 255, c.bytes[o + 1].toInt() and 255, c.bytes[o + 2].toInt() and 255)) n++
+            }
+            cols[x] = n.toFloat() / c.h > 0.5f
+        }
+        return cols
+    }
+
+    private fun elixirFromBar(pink: BooleanArray): Int {
+        val probe = 25
+        if (pink.size <= probe || !pink[probe]) return 0
+        var end = probe
+        for (x in probe + 1 until pink.size) {
+            if (x - end > 4) break
+            if (pink[x]) end = x
+        }
+        val e = (end + 1 - 4) / 24.3f + 0.1f
+        return e.toInt().coerceIn(0, 10)
+    }
+
+    private fun barShare(c: Crop, enemy: Boolean): Float {
+        var n = 0
+        for (i in 0 until c.w * c.h) {
+            val r = c.bytes[i * 3].toInt() and 255
+            val g = c.bytes[i * 3 + 1].toInt() and 255
+            val b = c.bytes[i * 3 + 2].toInt() and 255
+            val hit = if (enemy) (r > 170 && g < 110 && b > 60 && b < 170 && r - b > 60)
+            else (b > 190 && r < 130 && g > 110 && b - r > 90)
+            if (hit) n++
+        }
+        return n.toFloat() / (c.w * c.h)
+    }
+
+    fun read(frame: Bitmap): CrState {
+        val w = frame.width
+        val h = frame.height
+        val px = IntArray(w * h)
+        frame.getPixels(px, 0, w, 0, 0, w, h)
+        val now = System.currentTimeMillis()
+
+        // --- Is it a battle? The timer shows a time for sure and the elixir bar is there.
+        val timerRead = readText(timerModel, listOf(crop(px, w, h, timerBox, CrGeo.top(timerBox, w, h))), "0123456789:+")[0]
+        val m = timerRegex.matchEntire(timerRead.first)
+        val numCrop = crop(px, w, h, elixirNumber, CrGeo.bottom(elixirNumber, w, h))
+        val elixirNum = number(readText(elixirModel, listOf(numCrop), "0123456789")[0])
+        val barCrop = crop(px, w, h, elixirBar, CrGeo.bottom(elixirBar, w, h))
+        val pink = pinkColumns(barCrop)
+        val barShows = pink.any { it }
+        val inBattle = m != null && timerRead.second >= 0.95f && (elixirNum != null || barShows)
+        if (!inBattle) {
+            return CrState(false, 0, lastTimer, lastOvertime, listOf(null, null, null, null), listOf("", "", "", ""), null, BooleanArray(4), HashMap(hp), emptyList(), emptyList())
+        }
+        if (m != null) {
+            lastOvertime = m.groupValues[1].isNotEmpty()
+            lastTimer = m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()
+        }
+        val elixir = if (elixirNum != null && elixirNum <= 10) elixirNum else elixirFromBar(pink)
+
+        // --- Cards: the next card, then the four in hand.
+        val cardRefs = ArrayList<FloatArray>()
+        cardRefs.add(nextBox)
+        for (b in handBoxes) cardRefs.add(b)
+        val cardCrops = cardRefs.map { crop(px, w, h, it, CrGeo.bottom(it, w, h)) }
+        val mh = cardModel.inH
+        val mw = cardModel.inW
+        val batch = ByteArray(5 * mh * mw * 3)
+        for (i in 0 until 5) {
+            val c = cardCrops[i]
+            val r = CrImg.resize(c.bytes, c.w, c.h, mw, mh)
+            System.arraycopy(r, 0, batch, i * mh * mw * 3, r.size)
+        }
+        val (emb, eshape) = cardModel.run(batch, 5, mh, mw)
+        val dim = eshape[1].toInt()
+        val names = assignCards(emb, dim)
+        val hand = ArrayList<CrCard?>()
+        val handArt = ArrayList<String>()
+        val ready = BooleanArray(4)
+        for (i in 1..4) {
+            val art = names[i]
+            handArt.add(art ?: "")
+            hand.add(if (art == null) null else data.cardOfArt(art))
+            ready[i - 1] = art != null && isColoured(cardCrops[i])
+        }
+        val next = if (names[0] == null) null else data.cardOfArt(names[0]!!)
+
+        // --- Tower HP.
+        val tNames = towerBoxes.keys.toList()
+        val tCrops = tNames.map { crop(px, w, h, towerBoxes[it]!!, CrGeo.arena(towerBoxes[it]!!, w, h)) }
+        val hpReads = readText(hpModel, tCrops, "0123456789")
+        for (i in tNames.indices) {
+            val name = tNames[i]
+            val princess = name.endsWith("princess")
+            val enemy = name.startsWith("enemy") || name.contains("enemy")
+            val last = hp[name] ?: -1f
+            if (princess && last == 0f) continue
+            val reading = number(hpReads[i])
+            val bar = barShare(tCrops[i], enemy) >= 0.03f
+            if (reading != null && (princess || bar)) {
+                val v = reading.toFloat()
+                unseenSince.remove(name)
+                if (last < 0f) {
+                    hp[name] = v
+                } else if (v < last) {
+                    if (hpPending[name] == v) {
+                        hp[name] = v
+                        hpPending.remove(name)
+                    } else hpPending[name] = v
+                }
+            } else if (princess) {
+                if (bar) unseenSince.remove(name)
+                else {
+                    val since = unseenSince.getOrPut(name) { now }
+                    if (now - since >= 2000L) hp[name] = 0f
+                }
+            }
+        }
+
+        // --- Units: the arena as the model's 368 x 489 picture.
+        val view = floatArrayOf(0f, 33f, 368f, 522f)
+        val vr = CrGeo.arena(view, w, h)
+        val vb = CrImg.sample(px, w, h, vr[0], vr[1], vr[2], vr[3], 368, 489)
+        val (probs, ushape) = unitModel.run(vb, 1, 489, 368)
+        val channels = ushape[1].toInt()
+        val dets = decodeUnits(probs, channels)
+
+        val allies = dets.filter { it.ally }
+        val enemies = dets.filter { !it.ally }
+        val towers = HashMap<String, Float>()
+        for (n in tNames) towers[n] = hp[n] ?: -1f
+        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies)
+    }
+
+    private fun isColoured(c: Crop): Boolean {
+        val x0 = (0.2f * c.w).toInt()
+        val x1 = (0.8f * c.w).toInt()
+        val y0 = (0.1f * c.h).toInt()
+        val y1 = (0.7f * c.h).toInt()
+        var sum = 0.0
+        var n = 0
+        for (y in y0 until y1) for (x in x0 until x1) {
+            val o = (y * c.w + x) * 3
+            val r = (c.bytes[o].toInt() and 255).toDouble()
+            val g = (c.bytes[o + 1].toInt() and 255).toDouble()
+            val b = (c.bytes[o + 2].toInt() and 255).toDouble()
+            val mean = (r + g + b) / 3.0
+            val v = ((r - mean) * (r - mean) + (g - mean) * (g - mean) + (b - mean) * (b - mean)) / 3.0
+            sum += Math.sqrt(v)
+            n++
+        }
+        return n > 0 && sum / n > 5.0
+    }
+
+    /** The art name of each of the 5 card positions (null: blank or unsure), every card at most once. */
+    private fun assignCards(emb: FloatArray, dim: Int): Array<String?> {
+        val restrict = seen.size >= 8
+        val keys = ArrayList<String>()      // card key per art
+        val artIdx = ArrayList<Int>()
+        for (a in data.artNames.indices) {
+            val key = data.artNames[a].removeSuffix("_ev1")
+            if (restrict && key != "blank" && key !in seen) continue
+            keys.add(key)
+            artIdx.add(a)
+        }
+        class Cand(val pos: Int, val key: String, val art: String, val sim: Float)
+        val cands = ArrayList<Cand>()
+        for (pos in 0 until 5) {
+            val best = HashMap<String, Cand>()
+            for (j in artIdx.indices) {
+                val v = data.artVectors[artIdx[j]]
+                var s = 0f
+                for (d in 0 until dim) s += emb[pos * dim + d] * v[d]
+                val key = keys[j]
+                var bonus = 0f
+                val l0 = lastCards[0]
+                if (pos == 0) {
+                    if (lastCards[0] == key) bonus = 0.1f
+                } else if (lastCards[pos] == key || l0 == key) bonus = 0.1f
+                val cur = best[key]
+                if (cur == null || s + bonus > cur.sim) best[key] = Cand(pos, key, data.artNames[artIdx[j]], s + bonus)
+            }
+            cands.addAll(best.values)
+        }
+        cands.sortByDescending { it.sim }
+        val out = arrayOfNulls<String>(5)
+        val done = BooleanArray(5)
+        val used = HashSet<String>()
+        for (c in cands) {
+            if (done[c.pos]) continue
+            if (c.key != "blank" && c.key in used) continue
+            done[c.pos] = true
+            if (c.key == "blank" || c.sim < 0.55f) {
+                out[c.pos] = null
+            } else {
+                out[c.pos] = c.art
+                used.add(c.key)
+                if (c.sim >= 0.7f) seen.add(c.key)
+            }
+        }
+        val nl = arrayOfNulls<String>(5)
+        for (i in 0 until 5) nl[i] = out[i]?.removeSuffix("_ev1")
+        lastCards = nl
+        return out
+    }
+
+    private val jumps = setOf("dark_prince", "hog", "hog_rider", "prince", "ram_rider", "royal_hog")
+    private val bridgeCols = setOf(2, 3, 4, 13, 14, 15)
+
+    private fun blockedByTowers(u: CrUnit): Boolean {
+        if (u.name == "bomb" || u.name == "phoenix_egg") return false
+        return u.ground || u.building
+    }
+
+    private fun decodeUnits(probs: FloatArray, channels: Int): List<CrDet> {
+        val rows = 32
+        val cols = 18
+        val plane = rows * cols
+        val units = data.units
+        val nUnits = Math.min(channels / 2, units.size)
+        // Cleared where the unit cannot be: on a standing tower's tiles, in the river off the bridges.
+        for (name in towerTiles.keys) {
+            if ((hp[name] ?: -1f) == 0f) continue
+            val t = towerTiles[name]!!
+            for (u in 0 until nUnits) {
+                if (!blockedByTowers(units[u])) continue
+                for (side in 0..1) {
+                    val base = (2 * u + side) * plane
+                    for (y in t[1]..t[3]) {
+                        val r = rows - 1 - y
+                        for (x in t[0]..t[2]) probs[base + r * cols + x] = 0f
+                    }
+                }
+            }
+        }
+        for (u in 0 until nUnits) {
+            if (!blockedByTowers(units[u]) || units[u].name in jumps) continue
+            for (side in 0..1) {
+                val base = (2 * u + side) * plane
+                for (y in 15..16) {
+                    val r = rows - 1 - y
+                    for (x in 0 until cols) if (x !in bridgeCols) probs[base + r * cols + x] = 0f
+                }
+            }
+        }
+        // Our own units can only be from our deck: name them from it, once enough of the deck has been seen.
+        if (seen.size >= 3) {
+            val deckUnits = ArrayList<Int>()
+            for (u in 0 until nUnits) {
+                for (cn in seen) {
+                    val card = data.cards[cn] ?: continue
+                    if (units[u].name in card.units) {
+                        deckUnits.add(u)
+                        break
+                    }
+                }
+            }
+            if (deckUnits.isNotEmpty()) {
+                val named = FloatArray(nUnits * plane)
+                for (cell in 0 until plane) {
+                    var maxAll = 0f
+                    for (u in 0 until nUnits) {
+                        val v = probs[(2 * u) * plane + cell]
+                        if (v > maxAll) maxAll = v
+                    }
+                    var bestU = deckUnits[0]
+                    var bestV = -1f
+                    for (u in deckUnits) {
+                        val v = probs[(2 * u) * plane + cell]
+                        named[u * plane + cell] = v
+                        if (v > bestV) {
+                            bestV = v
+                            bestU = u
+                        }
+                    }
+                    named[bestU * plane + cell] = Math.max(probs[(2 * bestU) * plane + cell], maxAll)
+                }
+                for (u in 0 until nUnits) for (cell in 0 until plane) probs[(2 * u) * plane + cell] = named[u * plane + cell]
+            }
+        }
+        val out = ArrayList<CrDet>()
+        for (c in 0 until nUnits * 2) {
+            val base = c * plane
+            for (r in 0 until rows) for (col in 0 until cols) {
+                val p = probs[base + r * cols + col]
+                if (p < 0.4f) continue
+                var peak = true
+                if (p < 0.7f) {
+                    var dr = -1
+                    while (dr <= 1 && peak) {
+                        var dc = -1
+                        while (dc <= 1) {
+                            val rr = r + dr
+                            val cc = col + dc
+                            if ((dr != 0 || dc != 0) && rr in 0 until rows && cc in 0 until cols && probs[base + rr * cols + cc] > p) {
+                                peak = false
+                                break
+                            }
+                            dc++
+                        }
+                        dr++
+                    }
+                }
+                if (peak) out.add(CrDet(units[c / 2], c % 2 == 0, col, rows - 1 - r, p))
+            }
+        }
+        return out
+    }
+}
