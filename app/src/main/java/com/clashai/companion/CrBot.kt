@@ -7,6 +7,7 @@ object CrBot {
     @Volatile var enabled = true
     private var vision: CrVision? = null
     private var policy: CrPolicy? = null
+    private var brain: CrBrain? = null
     private var failures = 0
     private var lastReadAt = 0L
     private var lastInBattle = false
@@ -93,7 +94,10 @@ object CrBot {
         }
         // What was learned from watching comes first, when it fits the situation well; else the built-in play.
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
-        val play = learned ?: policy?.choose(st)
+        if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
+        val b = if (CrPlayMemory.useBrain) brain else null
+        val brainPlay = try { b?.choose(st, learned) } catch (e: Throwable) { null }
+        val play = brainPlay ?: learned ?: policy?.choose(st)
         if (play == null) {
             AdviceLog.info("$head | صبر")
             return GameAction.Wait
@@ -115,7 +119,7 @@ object CrBot {
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         queuedTap = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
         noPlayUntil = now + 1400L
-        AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note} | در انتظار تأیید لمس کارت")
+        AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note} | ${b?.lastExplain ?: ""} | در انتظار تأیید لمس کارت")
         return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}", cardSelection = true)
     }
 

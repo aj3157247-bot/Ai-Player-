@@ -33,6 +33,56 @@ object CrObserver {
     private var lastBirthAt = HashMap<Boolean, Double>()
     private var unitCard: HashMap<String, CrCard?>? = null
 
+    /** The battle around a play, to judge its effect afterwards. */
+    private class Snap(val enemyTowers: Float, val ownTowers: Float, val threats: Int)
+
+    private class Eval(val source: Int, val card: String, val tx: Int, val ty: Int, val feats: FloatArray, val t0: Double, val bottom: Boolean, val before: Snap)
+
+    private val evals = ArrayList<Eval>()
+    private const val JUDGE_AFTER = 8.0
+
+    private fun towerSum(st: CrState, a: String, b: String): Float {
+        var sum = 0f
+        var known = false
+        for (n in listOf(a, b)) {
+            val v = st.towers[n] ?: -1f
+            if (v >= 0f) {
+                sum += v
+                known = true
+            }
+        }
+        return if (known) sum else -1f
+    }
+
+    private fun snap(st: CrState, bottom: Boolean): Snap =
+        if (bottom) Snap(towerSum(st, "left_enemy_princess", "right_enemy_princess"), towerSum(st, "left_ally_princess", "right_ally_princess"), st.enemies.count { it.ty <= 16 })
+        else Snap(towerSum(st, "left_ally_princess", "right_ally_princess"), towerSum(st, "left_enemy_princess", "right_enemy_princess"), st.allies.count { it.ty >= 15 })
+
+    /** -1 (it hurt) to +1 (it worked): tower damage dealt and taken, and the enemy units left on our side. */
+    private fun reward(e: Eval, st: CrState): Float {
+        val now = snap(st, e.bottom)
+        var s = 0f
+        if (e.before.enemyTowers > 0f && now.enemyTowers >= 0f) s += 3f * (e.before.enemyTowers - now.enemyTowers) / e.before.enemyTowers
+        if (e.before.ownTowers > 0f && now.ownTowers >= 0f) s -= 3f * (e.before.ownTowers - now.ownTowers) / e.before.ownTowers
+        s += 0.15f * (e.before.threats - now.threats)
+        return Math.max(-1f, Math.min(1f, s))
+    }
+
+    private fun judge(st: CrState, t: Double, force: Boolean) {
+        val it = evals.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (!force && t - e.t0 < JUDGE_AFTER) continue
+            it.remove()
+            val mult = if (force) 1f else 1f + 0.6f * reward(e, st)
+            val base = if (e.source == CrPlayMemory.SRC_SELF) 1.2f else 1.0f
+            val located = if (e.tx >= 0) 1f else 0.4f
+            CrPlayMemory.add(CrPlayMemory.Sample(e.source, e.card, e.tx, e.ty, e.feats, base * located * mult, System.currentTimeMillis()))
+            sessionPlays++
+            badge()
+        }
+    }
+
     /** Plays learned in this session. */
     @Volatile var sessionPlays = 0
         private set
@@ -107,6 +157,7 @@ object CrObserver {
         val p = prev
         if (st.handVisible && p != null && p.handVisible) detectHandPlay(p, st, t, bottomSource)
         resolvePending(st, t, v.data)
+        judge(st, t, false)
         if (!st.handVisible) births(st, t, v.data, true, bottomSource)
         if (mode == CrRunMode.LEARN_VIDEO) births(st, t, v.data, false, CrPlayMemory.SRC_REPLAY_TOP)
         prev = st
@@ -146,14 +197,14 @@ object CrObserver {
             val found = best
             if (found != null) {
                 used.add(found.id)
-                save(pd.source, pd.card.name, Math.round(found.startX).toInt(), Math.min(Math.round(found.startY).toInt(), 14), pd.feats)
+                save(pd.source, pd.card.name, Math.round(found.startX).toInt(), Math.min(Math.round(found.startY).toInt(), 14), pd.feats, st, true)
                 pending = null
                 return
             }
         }
         if (t - pd.t0 > 3.0) {
             // Played but not located (a spell, or its units were not seen): counted, but not used for placing.
-            save(pd.source, pd.card.name, -1, -1, pd.feats)
+            save(pd.source, pd.card.name, -1, -1, pd.feats, st, true)
             pending = null
         }
     }
@@ -172,19 +223,16 @@ object CrObserver {
             val sy = Math.round(tr.startY).toInt()
             val tx = if (bottom) sx else 17 - sx
             val ty = if (bottom) Math.min(sy, 14) else Math.min(31 - sy, 14)
-            save(source, card.name, tx.coerceIn(0, 17), ty.coerceIn(0, 14), featuresOf(st, bottom))
+            save(source, card.name, tx.coerceIn(0, 17), ty.coerceIn(0, 14), featuresOf(st, bottom), st, bottom)
         }
     }
 
-    private fun save(source: Int, card: String, tx: Int, ty: Int, feats: FloatArray) {
-        val w = if (source == CrPlayMemory.SRC_SELF) 1.2f else 1.0f
-        val located = if (tx >= 0) 1f else 0.4f
-        CrPlayMemory.add(CrPlayMemory.Sample(source, card, tx, ty, feats, w * located, System.currentTimeMillis()))
-        sessionPlays++
-        badge()
+    private fun save(source: Int, card: String, tx: Int, ty: Int, feats: FloatArray, st: CrState, bottom: Boolean) {
+        evals.add(Eval(source, card, tx, ty, feats, now(), bottom, snap(st, bottom)))
     }
 
     private fun endBattle(v: CrVision) {
+        prev?.let { judge(it, now(), true) }
         inBattle = false
         pending = null
         prev = null
@@ -193,6 +241,7 @@ object CrObserver {
 
     /** The capture stopped: close the session and remove the on-screen mark. */
     fun stop() {
+        prev?.let { judge(it, now(), true) }
         if (started) CrPlayMemory.addLearningTime(System.currentTimeMillis() - startedAtMs)
         started = false
         inBattle = false

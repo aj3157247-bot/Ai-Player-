@@ -83,6 +83,11 @@ object CrPlayMemory {
         get() = prefs?.getBoolean("use_learned", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("use_learned", v)?.apply() }
 
+    /** Whether automatic play lets the tactical brain (simulation) decide (on by default). */
+    var useBrain: Boolean
+        get() = prefs?.getBoolean("use_brain", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("use_brain", v)?.apply() }
+
     private fun load() {
         samples.clear()
         byCard.clear()

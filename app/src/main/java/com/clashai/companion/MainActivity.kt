@@ -81,12 +81,14 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var mode by remember { mutableStateOf(CrMode.current) }
     var stats by remember { mutableStateOf(CrPlayMemory.stats()) }
     var useLearned by remember { mutableStateOf(CrPlayMemory.useLearned) }
+    var useBrain by remember { mutableStateOf(CrPlayMemory.useBrain) }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
             mode = CrMode.current
             stats = CrPlayMemory.stats()
             useLearned = CrPlayMemory.useLearned
+            useBrain = CrPlayMemory.useBrain
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -149,6 +151,11 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Text("شروع یادگیری از ویدئو TV Royale")
                         }
                         OutlinedButton(onClick = onStopCapture, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("توقف یادگیری") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("مغز تاکتیکی (شبیه‌ساز ۸ ثانیه‌ای) در لمس خودکار")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = useBrain, onCheckedChange = { useBrain = it; CrPlayMemory.useBrain = it })
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("استفاده از یادگرفته‌ها در لمس خودکار")
                             Spacer(Modifier.weight(1f))
