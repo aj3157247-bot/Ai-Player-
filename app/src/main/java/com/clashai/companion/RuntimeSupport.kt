@@ -15,5 +15,5 @@ object AdviceLog {
 
 sealed class GameAction {
     object Wait : GameAction()
-    data class Tap(val x: Float, val y: Float, val label: String = "لمس") : GameAction()
+    data class Tap(val x: Float, val y: Float, val label: String = "لمس", val cardSelection: Boolean = false) : GameAction()
 }

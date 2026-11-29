@@ -111,12 +111,18 @@ object CrActions {
     }
 
     private fun overheadScore(tx: Int, ty: Int, st: CrState): DoubleArray {
-        var score = if (st.elixir == 10) doubleArrayOf(0.5) else doubleArrayOf(0.0)
+        // Bats/minions must not be dropped on a random tile just because elixir is full.
+        // Only use them when an enemy is actually close enough to be intercepted.
+        var best = 0.0
+        var bestDistance = INF
         for (d in st.enemies) {
             val dist = Math.hypot((d.tx - tx).toDouble(), (d.ty - ty).toDouble())
-            if (dist < 1) score = doubleArrayOf(1.0, -dist)
+            if (dist <= 2.0 && dist < bestDistance) {
+                best = 1.0
+                bestDistance = dist
+            }
         }
-        return score
+        return if (best > 0.0) doubleArrayOf(best, -bestDistance) else doubleArrayOf(0.0)
     }
 
     private fun archersScore(tx: Int, ty: Int, st: CrState): DoubleArray {
