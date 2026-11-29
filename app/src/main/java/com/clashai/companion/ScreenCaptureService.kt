@@ -88,7 +88,11 @@ class ScreenCaptureService : Service() {
                     try {
                         if (CrBot.enabled) {
                             val action = CrBot.decide(bitmap)
-                            if (action != null && action !is GameAction.Wait) AutoTouchService.perform(action)
+                            if (action != null && action !is GameAction.Wait) {
+                                if (!AutoTouchService.perform(action)) {
+                                    AdviceLog.error("لمس اجرا نشد؛ سرویس لمس را بررسی کن")
+                                }
+                            }
                         }
                     } catch (e: Exception) {
                         AdviceLog.error("خطا در تحلیل فریم: ${e.message}")

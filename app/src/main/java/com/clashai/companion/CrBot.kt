@@ -2,11 +2,6 @@ package com.aiplayer.companion
 
 import android.graphics.Bitmap
 
-/**
- * The local Clash Royale player: it reads the battle with the ONNX models of the Windows project (elixir, timer,
- * hand, tower HP, every unit on the field), decides with CrPolicy and taps like the Windows bot does (tap the card,
- * then tap the tile). It needs no internet. Outside a battle it returns null and the normal module handles the menus.
- */
 object CrBot {
     @Volatile var enabled = true
     private var vision: CrVision? = null
@@ -20,14 +15,12 @@ object CrBot {
     private var lastHandSig = ""
     private var lastElixir = 0
     private var wasInBattle = false
-
     private const val MIN_READ_MS = 330L
 
     fun decide(frame: Bitmap): GameAction? {
         if (!enabled) return null
         val ctx = AiSettings.appContext ?: return null
         val now = System.currentTimeMillis()
-
         val q = queuedTap
         if (q != null) {
             if (now >= queuedAt) {
@@ -38,7 +31,6 @@ object CrBot {
             return GameAction.Wait
         }
         if (now - lastReadAt < MIN_READ_MS) return if (lastInBattle) GameAction.Wait else null
-
         var v = vision
         if (v == null) {
             try {
@@ -47,61 +39,64 @@ object CrBot {
                 policy = CrPolicy(v.data)
             } catch (e: Throwable) {
                 enabled = false
-                AdviceLog.error("بینایی محلی کلش رویال بارگذاری نشد؛ از هوش مصنوعی ابری استفاده می‌شود: " + (e.message ?: e.javaClass.simpleName))
+                AdviceLog.error("بارگذاری موتور بینایی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
                 return null
             }
         }
         val vv = v ?: return null
         lastReadAt = now
-        val st = try {
-            vv.read(frame)
-        } catch (e: Throwable) {
+        val st = try { vv.read(frame) } catch (e: Throwable) {
             failures++
             if (failures >= 3) {
                 enabled = false
-                AdviceLog.error("خوانش محلی کلش رویال خطا داد (" + (e.message ?: e.javaClass.simpleName) + "); هوش مصنوعی ابری جایگزین شد")
+                AdviceLog.error("خوانش تصویر چند بار خطا داد؛ لمس خودکار برای ایمنی متوقف شد: ${e.message}")
             }
             return null
         }
         failures = 0
         lastInBattle = st.inBattle
         if (!st.inBattle) {
-            if (wasInBattle) {
-                vv.reset()
-                wasInBattle = false
-            }
+            if (wasInBattle) { vv.reset(); wasInBattle = false }
             return null
         }
         wasInBattle = true
-
         val handText = (0..3).joinToString(" ") { i ->
             val c = st.hand[i]
             if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.ready[i]) "✓" else "")
         }
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
-        val head = "کلش رویال محلی | الکسیر " + st.elixir + " | دشمن " + st.enemies.size + " | " + handText + opp
-
-        // After a play, wait until the screen shows it (hand changed or elixir dropped) or a short time passes.
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$opp"
         val sig = st.handArt.joinToString(",")
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")
             return GameAction.Wait
         }
-        val play = policy!!.choose(st)
+        // Fail safe: never play a guessed card when any of the four hand slots is not recognised.
+        if (st.hand.size < 4 || (0..3).any { st.hand[it] == null }) {
+            AdviceLog.info("$head | تشخیص کارت نامطمئن؛ حرکت انجام نشد")
+            return GameAction.Wait
+        }
+        val play = policy?.choose(st)
         if (play == null) {
             AdviceLog.info("$head | صبر")
             return GameAction.Wait
         }
-        val w = frame.width
-        val h = frame.height
-        val card = CrGeo.handCenter(play.handIndex, w, h)
-        val tile = CrGeo.tileCenter(play.tx, play.ty, w, h)
+        if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) {
+            AdviceLog.error("حرکت نامعتبر تشخیص داده شد؛ لمس لغو شد")
+            return GameAction.Wait
+        }
+        val card = CrGeo.handCenter(play.handIndex, frame.width, frame.height)
+        val tile = CrGeo.tileCenter(play.tx, play.ty, frame.width, frame.height)
+        if (card.any { !it.isFinite() || it !in 0.02f..0.98f } || tile.any { !it.isFinite() || it !in 0.02f..0.98f }) {
+            AdviceLog.error("مختصات کارت یا زمین خارج از محدوده است؛ لمس لغو شد")
+            return GameAction.Wait
+        }
         lastHandSig = sig
         lastElixir = st.elixir
-        queuedTap = GameAction.Tap(tile[0], tile[1])
-        queuedAt = now + 120L
+        queuedTap = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
+        queuedAt = now + 260L
         noPlayUntil = now + 1400L
-        AdviceLog.info("$head | " + play.note)
-        return GameAction.Tap(card[0], card[1])
+        AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note}")
+        return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}")
     }
 }

@@ -2,42 +2,132 @@ package com.aiplayer.companion
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.min
 
-/** Executes only the local bot's requested gestures. The user can stop capture from Ai-Player at any time. */
+/** Executes bot gestures and draws a temporary, non-touchable marker at every requested touch. */
 class AutoTouchService : AccessibilityService() {
+    private var windowManager: WindowManager? = null
+    private var markerView: TouchMarkerView? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var markerToken = 0
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
     override fun onServiceConnected() {
+        super.onServiceConnected()
         instance = this
-        AdviceLog.info("سرویس لمس خودکار متصل شد")
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        AdviceLog.info("سرویس لمس متصل است؛ نمایش نشانگر لمس فعال شد")
+    }
+
+    private fun showMarker(x: Float, y: Float, label: String) {
+        val wm = windowManager ?: return
+        val dm = resources.displayMetrics
+        val px = x.coerceIn(0.01f, 0.99f) * dm.widthPixels
+        val py = y.coerceIn(0.01f, 0.99f) * dm.heightPixels
+        mainHandler.post {
+            try {
+                val view = markerView ?: TouchMarkerView(this).also { markerView = it }
+                view.update(px, py, label)
+                if (view.parent == null) {
+                    val params = WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT
+                    ).apply { gravity = Gravity.TOP or Gravity.START }
+                    wm.addView(view, params)
+                }
+                val token = ++markerToken
+                mainHandler.postDelayed({
+                    if (token == markerToken) {
+                        try { if (view.parent != null) wm.removeView(view) } catch (_: Exception) { }
+                    }
+                }, 700L)
+            } catch (e: Exception) {
+                AdviceLog.error("نمایش نشانگر لمس ناموفق بود: ${e.message}")
+            }
+        }
+    }
+
+    private fun tap(xFraction: Float, yFraction: Float, label: String): Boolean {
+        val dm = resources.displayMetrics
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || xFraction !in 0.02f..0.98f || yFraction !in 0.02f..0.98f) {
+            AdviceLog.error("لمس لغو شد: مختصات خارج از محدودهٔ امن است")
+            return false
+        }
+        val x = xFraction * dm.widthPixels
+        val y = yFraction * dm.heightPixels
+        showMarker(xFraction, yFraction, label)
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 85))
+            .build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                AdviceLog.info("لمس اجرا شد: $label | x=${x.toInt()} y=${y.toInt()}")
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                AdviceLog.error("لمس لغو شد: $label")
+            }
+        }, mainHandler)
     }
 
     override fun onDestroy() {
+        try { markerView?.let { if (it.parent != null) windowManager?.removeView(it) } } catch (_: Exception) { }
+        markerView = null
         if (instance === this) instance = null
         super.onDestroy()
-    }
-
-    fun tap(xFraction: Float, yFraction: Float) {
-        val dm = resources.displayMetrics
-        val x = (xFraction.coerceIn(0f, 1f) * dm.widthPixels).coerceIn(1f, (dm.widthPixels - 1).toFloat())
-        val y = (yFraction.coerceIn(0f, 1f) * dm.heightPixels).coerceIn(1f, (dm.heightPixels - 1).toFloat())
-        val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
-            .build()
-        dispatchGesture(gesture, null, null)
     }
 
     companion object {
         @Volatile var instance: AutoTouchService? = null
             private set
-        fun perform(action: GameAction) {
-            val service = instance ?: return
-            if (action is GameAction.Tap) service.tap(action.x, action.y)
+        fun perform(action: GameAction): Boolean {
+            val service = instance ?: return false
+            return if (action is GameAction.Tap) service.tap(action.x, action.y, action.label) else true
         }
+    }
+}
+
+private class TouchMarkerView(context: android.content.Context) : View(context) {
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED; style = Paint.Style.STROKE; strokeWidth = 5f }
+    private val cross = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.YELLOW; strokeWidth = 4f }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 34f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC202020.toInt() }
+    private var px = 0f
+    private var py = 0f
+    private var label = "لمس"
+
+    fun update(x: Float, y: Float, value: String) { px = x; py = y; label = value; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val r = 31f
+        canvas.drawCircle(px, py, r, ring)
+        canvas.drawLine(px - 45f, py, px + 45f, py, cross)
+        canvas.drawLine(px, py - 45f, px, py + 45f, cross)
+        val shown = label.take(34)
+        val width = min(560f, text.measureText(shown) + 28f)
+        val left = (px - width / 2f).coerceIn(8f, (this.width - width - 8f).coerceAtLeast(8f))
+        val top = (py - 78f).coerceAtLeast(8f)
+        canvas.drawRoundRect(left, top, left + width, top + 48f, 12f, 12f, bg)
+        canvas.drawText(shown, left + 14f, top + 34f, text)
     }
 }
