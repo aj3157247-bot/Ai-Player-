@@ -87,6 +87,12 @@ object CrObserver {
     @Volatile var sessionPlays = 0
         private set
 
+    /** Plays seen in this session (learned or not yet judged): shows that the detection works. */
+    @Volatile var sessionDetected = 0
+        private set
+
+    private var lastBadge = ""
+
     private fun now(): Double = System.nanoTime() / 1e9
 
     private fun cardOfUnit(data: CrData, unit: String): CrCard? {
@@ -113,14 +119,28 @@ object CrObserver {
         if (bottom) CrPlayMemory.features(if (st.handVisible) st.elixir else -1, st.timeLeft, st.overtime, units(st.enemies, false), units(st.allies, false))
         else CrPlayMemory.features(-1, st.timeLeft, st.overtime, units(st.allies, true), units(st.enemies, true))
 
-    private fun badge() {
-        val label = if (CrMode.current == CrRunMode.LEARN_VIDEO) "یادگیری از ویدئو" else "یادگیری از بازی من"
-        AutoTouchService.setLearningBadge(true, "$label • $sessionPlays حرکت")
+    private fun badge() = refreshBadge()
+
+    /** The mark at the top of the screen: updated only when its text changes. */
+    private fun refreshBadge() {
+        val text = if (CrMode.current == CrRunMode.LEARN_VIDEO) {
+            if (CrTvNavigator.isFinished()) {
+                "یادگیری از ویدئو • همه تمام شد • ${CrTvNavigator.watchedCount()} ویدئو • $sessionPlays حرکت"
+            } else {
+                "یادگیری از ویدئو • ${CrTvNavigator.watchedCount()} ویدئو • $sessionPlays حرکت • دیده‌شده $sessionDetected"
+            }
+        } else {
+            "یادگیری از بازی من • $sessionPlays حرکت • دیده‌شده $sessionDetected"
+        }
+        if (text == lastBadge) return
+        lastBadge = text
+        AutoTouchService.setLearningBadge(true, text)
     }
 
     fun observe(frame: Bitmap, mode: CrRunMode) {
         val ctx = AiSettings.appContext ?: return
         CrPlayMemory.init(ctx)
+        CrTvNavigator.init(ctx)
         val v = CrBot.visionFor(ctx)
         if (v == null) {
             AdviceLog.error("موتور بینایی بارگذاری نشد؛ یادگیری انجام نمی‌شود")
@@ -130,6 +150,7 @@ object CrObserver {
             started = true
             startedAtMs = System.currentTimeMillis()
             sessionPlays = 0
+            sessionDetected = 0
             CrPlayMemory.sessionStarted()
             badge()
         }
@@ -140,14 +161,14 @@ object CrObserver {
             return
         }
         val t = now()
+        // On the TV Royale screen the navigator presses Watch, OK and scrolls by itself.
+        if (mode == CrRunMode.LEARN_VIDEO) CrTvNavigator.onFrame(frame, st.inBattle)
         if (!st.inBattle) {
             if (inBattle) endBattle(v)
             AdviceLog.info("در حال یادگیری؛ منتظر شروع بازی")
-            // On the TV Royale screen the navigator presses Watch (and goes back after a replay) by itself.
-            if (mode == CrRunMode.LEARN_VIDEO) CrTvNavigator.onIdle(frame)
+            refreshBadge()
             return
         }
-        if (mode == CrRunMode.LEARN_VIDEO) CrTvNavigator.onBattle()
         if (!inBattle) {
             inBattle = true
             used.clear()
@@ -165,6 +186,7 @@ object CrObserver {
         if (mode == CrRunMode.LEARN_VIDEO) births(st, t, v.data, false, CrPlayMemory.SRC_REPLAY_TOP)
         prev = st
         AdviceLog.info("در حال یادگیری | الکسیر " + (if (st.elixir >= 0) st.elixir.toString() else "؟") + " | حرکت‌های این جلسه: " + sessionPlays + " | کل: " + CrPlayMemory.count())
+        refreshBadge()
     }
 
     private fun detectHandPlay(p: CrState, st: CrState, t: Double, source: Int) {
@@ -232,6 +254,7 @@ object CrObserver {
 
     private fun save(source: Int, card: String, tx: Int, ty: Int, feats: FloatArray, st: CrState, bottom: Boolean) {
         evals.add(Eval(source, card, tx, ty, feats, now(), bottom, snap(st, bottom)))
+        sessionDetected++
     }
 
     private fun endBattle(v: CrVision) {
@@ -252,6 +275,7 @@ object CrObserver {
         prev = null
         used.clear()
         CrTvNavigator.reset()
+        lastBadge = ""
         AutoTouchService.setLearningBadge(false, "")
     }
 }
