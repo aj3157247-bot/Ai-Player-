@@ -6,6 +6,7 @@ class CrOpponent(private val data: CrData) {
         private set
     private var unresolved: Set<String> = emptySet()
     private val seen = LinkedHashMap<Int, Pair<String, Double?>>()
+    private val observedUnique = LinkedHashSet<String>()
     private val cardsOf = HashMap<String, MutableList<String>>()
 
     init {
@@ -16,6 +17,7 @@ class CrOpponent(private val data: CrData) {
         cards = emptyList()
         unresolved = emptySet()
         seen.clear()
+        observedUnique.clear()
     }
 
     fun update(tracks: List<CrTrack>) {
@@ -23,6 +25,8 @@ class CrOpponent(private val data: CrData) {
         for (t in tracks) {
             if (t.ally || t.hits < MIN_FRAMES) continue
             val unit = data.units[t.bestUnit(1, emptySet(), 1.0, false)].name
+            val possibleCards = cardsOf[unit].orEmpty()
+            if (possibleCards.size == 1) observedUnique.add(possibleCards[0])
             val cur = Pair(unit, t.born as Double?)
             if (seen[t.id] != cur) {
                 seen[t.id] = cur
@@ -62,11 +66,11 @@ class CrOpponent(private val data: CrData) {
                 support[cs[0]] = (support[cs[0]] ?: 0) + n
             } else if (cs.isNotEmpty()) ambiguous.add(unit)
         }
-        var list: List<String> = support.keys.toList()
-        if (list.size > DECK_SIZE) {
-            val kept = list.sortedByDescending { support[it] ?: 0 }.take(DECK_SIZE).toSet()
-            list = list.filter { it in kept }
-        }
+        val merged = LinkedHashSet<String>()
+        merged.addAll(observedUnique)
+        merged.addAll(support.keys.sortedByDescending { support[it] ?: 0 })
+        var list: List<String> = merged.toList()
+        if (list.size > DECK_SIZE) list = list.take(DECK_SIZE)
         cards = list
         unresolved = ambiguous.filter { !madeByKnown(it) }.toSet()
     }
@@ -113,7 +117,7 @@ class CrOpponent(private val data: CrData) {
 
     companion object {
         const val DECK_SIZE = 8
-        const val MIN_FRAMES = 5
+        const val MIN_FRAMES = 2
         const val REPLAY_GAP = 5.0
         const val NEW_CARD_WEIGHT = 0.5f
     }

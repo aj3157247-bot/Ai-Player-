@@ -14,7 +14,8 @@ class CrPolicy(private val data: CrData) {
         "giant", "golem", "royal_giant", "lava_hound", "pekka", "mega_knight", "electro_giant",
         "goblin_giant", "giant_skeleton", "elixir_golem", "rune_giant"
     )
-    private val winCons = tanks + setOf("hog_rider", "balloon", "ram_rider", "battle_ram", "royal_hogs", "prince", "dark_prince", "miner")
+    private val fastThreats = setOf("wall_breaker", "hog", "hog_rider", "balloon", "ram_rider", "battle_ram", "royal_hog", "miner", "goblin_drill", "skeleton_barrel")
+    private val winCons = tanks + setOf("hog_rider", "hog", "balloon", "ram_rider", "battle_ram", "royal_hogs", "royal_hog", "prince", "dark_prince", "miner", "wall_breakers", "goblin_drill", "goblin_barrel", "graveyard", "mortar", "x_bow", "skeleton_barrel")
     private val swarm = setOf(
         "skeleton", "bat", "goblin", "spear_goblin", "ice_spirit", "fire_spirit", "electro_spirit",
         "wall_breaker", "minion", "heal_spirit", "bomber", "barbarian"
@@ -22,11 +23,13 @@ class CrPolicy(private val data: CrData) {
     private val spellRadius = mapOf(
         "zap" to 2.5f, "arrows" to 4f, "fireball" to 2.5f, "the_log" to 2f, "poison" to 3.5f, "rocket" to 2f,
         "lightning" to 3.5f, "tornado" to 4f, "giant_snowball" to 2.5f, "barbarian_barrel" to 2f,
-        "freeze" to 3.5f, "earthquake" to 3f
+        "freeze" to 3.5f, "earthquake" to 3f, "goblin_curse" to 3.5f, "vines" to 3f,
+        "void" to 2.5f, "graveyard" to 4f, "clone" to 3f, "rage" to 3f
     )
     private val spellMin = mapOf(
-        "zap" to 4, "arrows" to 5, "fireball" to 6, "the_log" to 4, "poison" to 6, "rocket" to 8,
-        "lightning" to 7, "tornado" to 5, "giant_snowball" to 4, "barbarian_barrel" to 4, "freeze" to 6, "earthquake" to 6
+        "zap" to 2, "arrows" to 3, "fireball" to 4, "the_log" to 2, "poison" to 4, "rocket" to 7,
+        "lightning" to 5, "tornado" to 3, "giant_snowball" to 2, "barbarian_barrel" to 2, "freeze" to 3, "earthquake" to 3,
+        "goblin_curse" to 3, "vines" to 2, "void" to 2, "graveyard" to 4, "clone" to 4, "rage" to 3
     )
 
     private val allyTowerTiles: Set<Int>
@@ -64,6 +67,7 @@ class CrPolicy(private val data: CrData) {
     }
 
     private fun weight(d: CrDet): Int = when {
+        d.unit.name in fastThreats -> 4
         d.unit.name in tanks -> 3
         d.unit.name in swarm -> 1
         else -> 2
@@ -71,34 +75,45 @@ class CrPolicy(private val data: CrData) {
 
     private fun isSpell(c: CrCard) = c.anywhere && c.name in spellRadius
 
+    private fun roleFor(note: String): String = when {
+        note.contains("دفاع") -> "defense"
+        note.contains("حمله") || note.contains("پشتیبان") -> "attack"
+        else -> "cycle"
+    }
+
     fun choose(st: CrState): CrPlay? {
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
-            st.ready[i] && c != null && c.cost <= st.elixir && !CrActions.covered(c.name)
+            st.ready[i] && c != null && c.cost >= 0 && c.cost <= st.elixir
         }
         if (playable.isEmpty()) return null
-        val dbl = st.overtime || (st.timeLeft in 0..60)
         val enemies = st.enemies
-        val threats = enemies.filter { it.ty <= 16 }
+        // Include fast building-target threats while they are still crossing the bridge;
+        // waiting until they enter our half is too late for Wall Breakers and similar cards.
+        val threats = enemies.filter {
+            it.ty <= 16 || (it.ty <= 22 && (it.unit.name in fastThreats || it.unit.name == "goblin_drill"))
+        }
 
         // 1. A spell that hits enough enemy units.
         var bestSpell: CrPlay? = null
         var bestSpellScore = 0f
+        val defensiveSpells = spellRadius.keys - setOf("graveyard", "clone", "rage")
+        val spellTargets = if (threats.isNotEmpty()) threats else enemies
         for (i in playable) {
             val c = st.hand[i]!!
-            if (!isSpell(c)) continue
+            if (!isSpell(c) || c.name !in defensiveSpells) continue
             val radius = spellRadius[c.name] ?: continue
             val min = spellMin[c.name] ?: 5
-            for (e in enemies) {
+            for (e in spellTargets) {
                 val cx = e.tx
                 val cy = (e.ty - 2).coerceIn(0, 31)
                 var v = 0
-                for (o in enemies) {
+                for (o in spellTargets) {
                     val dx = (o.tx - cx).toFloat()
                     val dy = (o.ty - cy - 2).toFloat()
                     if (Math.hypot(dx.toDouble(), dy.toDouble()) <= radius) v += weight(o)
                 }
-                val score = v.toFloat() / c.cost
+                val score = (v.toFloat() / c.cost.coerceAtLeast(1)) * CrLearning.preference(c.name, "defense", st.ownDeck)
                 if (v >= min && score > bestSpellScore) {
                     bestSpellScore = score
                     bestSpell = CrPlay(i, cx.coerceIn(0, 17), cy, c.name + " x" + v)
@@ -112,36 +127,44 @@ class CrPolicy(private val data: CrData) {
             var value = 0
             var left = 0
             var right = 0
-            var air = false
+            val hasAir = threats.any { it.unit.air }
+            val hasGround = threats.any { !it.unit.air }
             for (t in threats) {
                 value += weight(t)
                 if (t.tx < 9) left += weight(t) else right += weight(t)
-                if (t.unit.air) air = true
             }
             val closest = threats.minByOrNull { it.ty }!!
             val leftLane = if (left == right) closest.tx < 9 else left > right
             val laneThreat = threats.filter { (it.tx < 9) == leftLane }
             val target = laneThreat.minByOrNull { it.ty } ?: closest
-            val needs = value >= 2 || closest.ty <= 11 || st.elixir >= 8
+            val needs = value >= 2 || closest.ty <= 13 || st.elixir >= 8
             if (needs) {
                 val desired = (value * 1.5f).coerceIn(2f, 6f)
                 var best: CrPlay? = null
                 var bestScore = -100f
                 for (i in playable) {
                     val c = st.hand[i]!!
-                    if (isSpell(c) || c.anywhere) continue
-                    val u = unitOf(c)
-                    val hitsAir = u == null || u.target == "all" || u.target == "air" || u.target == ""
-                    if (air && !hitsAir && u != null && !u.building) continue
-                    if (air && u != null && u.building && !hitsAir) continue
+                    if (isSpell(c) || (c.anywhere && c.name != "barbarian_barrel")) continue
+                    val cardUnits = c.units.mapNotNull { name -> data.units.firstOrNull { it.name == name } }
+                    val canHitAir = cardUnits.any { it.target == "all" || it.target == "air" || it.target.isBlank() }
+                    val canHitGround = cardUnits.any { it.target == "all" || it.target == "ground" || it.target.isBlank() }
+                    if (hasAir && !hasGround && !canHitAir && !c.anywhere) continue
+                    if (hasGround && !hasAir && !canHitGround && !c.anywhere) continue
+                    if (hasAir && hasGround && !canHitAir && !canHitGround && !c.anywhere) continue
+                    val hasBuilding = cardUnits.any { it.building }
                     var score = 10f - Math.abs(c.cost - desired)
-                    if (c.name in tanks) score -= 4f
-                    if (u != null && u.building && !air) score += 1f
-                    val tile: IntArray = if (u != null && u.building) {
+                    if (c.name in tanks) score -= 3f
+                    if (hasBuilding && !hasAir) score += 1.5f
+                    if (c.name in setOf("arrows", "zap", "giant_snowball", "the_log", "barbarian_barrel") && threats.any { it.unit.name in swarm }) score += 2f
+                    if (st.handArt.getOrNull(i)?.endsWith("_ev1") == true) score += 1.25f
+                    score *= CrLearning.preference(c.name, "defense", st.ownDeck)
+                    val tile: IntArray = if (target.unit.name == "goblin_drill") {
+                        intArrayOf(target.tx.coerceIn(4, 13), (target.ty - 1).coerceIn(5, 13))
+                    } else if (hasBuilding) {
                         intArrayOf(if (leftLane) 8 else 9, 10)
                     } else {
-                        val ranged = u != null && (u.target == "all" || u.target == "air") && c.cost <= 5 && c.name !in tanks
-                        val y = if (ranged) 8 else (target.ty - 2).coerceIn(9, 12)
+                        val ranged = cardUnits.any { it.target == "all" || it.target == "air" } && c.cost <= 5 && c.name !in tanks
+                        val y = if (ranged) (target.ty - 3).coerceIn(8, 12) else (target.ty - 2).coerceIn(10, 14)
                         intArrayOf(if (leftLane) 5 else 12, y)
                     }
                     val p = nearestPlaceable(tile[0], tile[1]) ?: continue
@@ -161,7 +184,7 @@ class CrPolicy(private val data: CrData) {
 
         // 4. Attack or save elixir.
         val opening = st.timeLeft >= 160 && st.allies.isEmpty()
-        val needElixir = if (opening) 7 else if (dbl) 7 else 9
+        val needElixir = if (opening) 7 else 8
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         val leftWeak = when {
@@ -178,7 +201,9 @@ class CrPolicy(private val data: CrData) {
                 var pick = -1
                 for (i in playable) {
                     val c = st.hand[i]!!
-                    if (c.name in winCons && !isSpell(c) && !c.anywhere && (pick < 0 || c.cost > st.hand[pick]!!.cost)) pick = i
+                    if (c.name in winCons && !isSpell(c) && !c.anywhere &&
+                        (pick < 0 || (c.cost.toFloat() + CrLearning.preference(c.name, "attack", st.ownDeck)) >
+                            (st.hand[pick]!!.cost.toFloat() + CrLearning.preference(st.hand[pick]!!.name, "attack", st.ownDeck)))) pick = i
                 }
                 if (pick >= 0) {
                     val p = nearestPlaceable(laneX, 14)
@@ -206,12 +231,15 @@ class CrPolicy(private val data: CrData) {
                 }
             }
             // Never waste elixir: the cheapest troop behind the king, on the side of the nearest enemy.
-            if (st.elixir >= 10 || opening) {
+            val cycleThreshold = 8
+            if (st.elixir >= cycleThreshold || opening) {
                 var cheap = -1
                 for (i in playable) {
                     val c = st.hand[i]!!
-                    if (isSpell(c) || c.anywhere) continue
-                    if (cheap < 0 || c.cost < st.hand[cheap]!!.cost) cheap = i
+                    if (isSpell(c) || c.anywhere || c.cost !in 1..3) continue
+                    val candidateValue = CrLearning.preference(c.name, "cycle", st.ownDeck) - c.cost * 0.04f
+                    val currentValue = if (cheap < 0) -100f else CrLearning.preference(st.hand[cheap]!!.name, "cycle", st.ownDeck) - st.hand[cheap]!!.cost * 0.04f
+                    if (cheap < 0 || candidateValue > currentValue) cheap = i
                 }
                 if (cheap >= 0) {
                     val nearest = enemies.minByOrNull { Math.hypot((it.tx - 9).toDouble(), (it.ty).toDouble()) }

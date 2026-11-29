@@ -80,7 +80,7 @@ class AutoTouchService : AccessibilityService() {
         val dm = realDisplayMetrics()
         if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || xFraction !in 0.02f..0.98f || yFraction !in 0.02f..0.98f) {
             AdviceLog.error("لمس لغو شد: مختصات خارج از محدودهٔ امن است")
-            if (cardSelection) CrBot.onCardSelectionCompleted(false)
+            if (cardSelection) CrBot.onCardSelectionCompleted(false) else CrBot.onPlacementCompleted(false)
             return false
         }
         val x = xFraction * dm.widthPixels
@@ -97,16 +97,20 @@ class AutoTouchService : AccessibilityService() {
                     val placement = CrBot.onCardSelectionCompleted(true)
                     if (placement is GameAction.Tap) {
                         // Wait for the first gesture's completion before dispatching the tile tap.
-                        mainHandler.postDelayed({ tap(placement.x, placement.y, placement.label) }, 360L)
+                        mainHandler.postDelayed({ tap(placement.x, placement.y, placement.label) }, 280L)
                     }
+                } else {
+                    CrBot.onPlacementCompleted(true)
                 }
             }
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 AdviceLog.error("لمس لغو شد: $label")
-                if (cardSelection) CrBot.onCardSelectionCompleted(false)
+                if (cardSelection) CrBot.onCardSelectionCompleted(false) else CrBot.onPlacementCompleted(false)
             }
         }, mainHandler).also { accepted ->
-            if (!accepted && cardSelection) CrBot.onCardSelectionCompleted(false)
+            if (!accepted) {
+                if (cardSelection) CrBot.onCardSelectionCompleted(false) else CrBot.onPlacementCompleted(false)
+            }
         }
     }
 

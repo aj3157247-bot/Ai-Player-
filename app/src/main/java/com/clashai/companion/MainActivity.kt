@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AiSettings.appContext = applicationContext
+        CrLearning.init(applicationContext)
         setContent {
             AiPlayerHome(
                 onEnableAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
@@ -44,21 +45,24 @@ class MainActivity : ComponentActivity() {
                         capturePermission.launch(manager.createScreenCaptureIntent())
                     }
                 },
-                onStopCapture = { stopService(Intent(this, ScreenCaptureService::class.java)) }
+                onStopCapture = { stopService(Intent(this, ScreenCaptureService::class.java)) },
+                onMatchResult = { won -> CrLearning.finishMatch(won) }
             )
         }
     }
 }
 
 @Composable
-private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStopCapture: () -> Unit) {
+private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStopCapture: () -> Unit, onMatchResult: (Boolean) -> Unit) {
     var localEnabled by remember { mutableStateOf(CrBot.enabled) }
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
+    var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
     LaunchedEffect(Unit) {
         while (true) {
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
+            learningStatus = CrLearning.summary()
             kotlinx.coroutines.delay(700)
         }
     }
@@ -105,6 +109,17 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Text("وضعیت سیستم", style = MaterialTheme.typography.titleMedium)
                         Text(status)
                         Text("قبل از استفاده در مسابقه واقعی، عملکرد را در تمرین آزمایش کن. لمس خودکار فقط پس از تأیید مجوزهای اندروید فعال می‌شود.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("حافظهٔ یادگیری مسابقات", style = MaterialTheme.typography.titleMedium)
+                        Text(learningStatus, style = MaterialTheme.typography.bodySmall)
+                        Text("پس از پایان هر مسابقه نتیجه را ثبت کن تا ترجیح کارت‌ها در نقش دفاع، حمله و چرخه به‌تدریج تنظیم شود. نتیجه به‌صورت خودکار حدس زده نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onMatchResult(true); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت برد") }
+                            OutlinedButton(onClick = { onMatchResult(false); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت باخت") }
+                        }
                     }
                 }
             }

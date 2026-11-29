@@ -23,7 +23,9 @@ class CrState(
     val allies: List<CrDet>,
     val enemies: List<CrDet>,
     /** The opponent's cards worked out so far from the units they played. */
-    val opponentCards: List<String> = emptyList()
+    val opponentCards: List<String> = emptyList(),
+    /** Own cards observed in this battle; can be partial until the cycle reveals all eight. */
+    val ownDeck: List<String> = emptyList()
 )
 
 /**
@@ -263,8 +265,13 @@ class CrVision(ctx: Context) {
             return CrState(false, 0, lastTimer, lastOvertime, listOf(null, null, null, null), listOf("", "", "", ""), null, BooleanArray(4), HashMap(hp), emptyList(), emptyList())
         }
         if (m != null) {
-            lastOvertime = m.groupValues[1].isNotEmpty()
-            lastTimer = m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()
+            val newOvertime = m.groupValues[1].isNotEmpty()
+            val newTimer = m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()
+            // A fresh battle can start without a visible non-battle frame between matches.
+            // Do not let the previous deck's eight-card restriction poison the next deck.
+            if (!newOvertime && lastTimer >= 0 && newTimer >= 120 && newTimer > lastTimer + 15) reset()
+            lastOvertime = newOvertime
+            lastTimer = newTimer
         }
         val elixir = if (elixirNum != null && elixirNum <= 10) elixirNum else elixirFromBar(pink)
 
@@ -351,7 +358,7 @@ class CrVision(ctx: Context) {
         val enemies = tracked.second
         val towers = HashMap<String, Float>()
         for (n in tNames) towers[n] = hp[n] ?: -1f
-        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards)
+        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, seen.toList())
     }
 
     private fun isColoured(c: Crop): Boolean {
@@ -391,8 +398,8 @@ class CrVision(ctx: Context) {
             val best = HashMap<String, Cand>()
             for (j in artIdx.indices) {
                 val v = data.artVectors[artIdx[j]]
-                var s = 0f
-                for (d in 0 until dim) s += emb[pos * dim + d] * v[d]
+                var sim = 0f
+                for (d in 0 until dim) sim += emb[pos * dim + d] * v[d]
                 val key = keys[j]
                 var bonus = 0f
                 val l0 = lastCards[0]
@@ -400,7 +407,20 @@ class CrVision(ctx: Context) {
                     if (lastCards[0] == key) bonus = 0.025f
                 } else if (lastCards[pos] == key || l0 == key) bonus = 0.025f
                 val cur = best[key]
-                if (cur == null || s + bonus > cur.sim) best[key] = Cand(pos, key, data.artNames[artIdx[j]], s + bonus)
+                if (cur == null || sim + bonus > cur.sim) best[key] = Cand(pos, key, data.artNames[artIdx[j]], sim + bonus)
+            }
+            // If the remembered deck gives no convincing match in this slot, reopen the
+            // full catalogue instead of permanently forcing a stale/misread eight-card deck.
+            if (restrict && (best.values.maxOfOrNull { it.sim } ?: 0f) < 0.66f) {
+                for (a in data.artNames.indices) {
+                    val key = data.artNames[a].removeSuffix("_ev1")
+                    if (key == "blank" || key in seen) continue
+                    val v = data.artVectors[a]
+                    var sim = 0f
+                    for (d in 0 until dim) sim += emb[pos * dim + d] * v[d]
+                    val cur = best[key]
+                    if (cur == null || sim > cur.sim) best[key] = Cand(pos, key, data.artNames[a], sim)
+                }
             }
             cands.addAll(best.values)
         }

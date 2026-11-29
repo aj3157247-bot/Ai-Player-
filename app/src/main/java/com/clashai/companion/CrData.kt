@@ -48,8 +48,21 @@ class CrData(ctx: Context) {
         for (i in artNames.indices) fb.get(artVectors[i])
     }
 
-    /** The card an art name stands for (an evolution's art ends with _ev1); null for "blank" or an unknown art. */
-    fun cardOfArt(art: String): CrCard? = cards[art.removeSuffix("_ev1")]
+    /** Resolve a card-art prototype to its playable base card. Unknown special-form art stays unknown. */
+    fun cardOfArt(art: String): CrCard? {
+        val clean = art.trim()
+        val candidates = linkedSetOf(
+            clean,
+            clean.removeSuffix("_ev1"),
+            clean.removeSuffix("_hero"),
+            clean.removeSuffix("_champion"),
+            clean.removePrefix("hero_")
+        )
+        for (name in candidates) cards[name]?.let { return it }
+        return null
+    }
+
+    fun isEvolutionArt(art: String): Boolean = art.endsWith("_ev1")
 
     private fun readText(ctx: Context, path: String): String =
         ctx.assets.open(path).use { String(it.readBytes(), Charsets.UTF_8) }

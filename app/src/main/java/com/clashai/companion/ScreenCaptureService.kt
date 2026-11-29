@@ -90,6 +90,8 @@ class ScreenCaptureService : Service() {
                             val action = CrBot.decide(bitmap)
                             if (action != null && action !is GameAction.Wait) {
                                 if (!AutoTouchService.perform(action)) {
+                                    if (action is GameAction.Tap && action.cardSelection) CrBot.onCardSelectionCompleted(false)
+                                    else CrBot.onPlacementCompleted(false)
                                     AdviceLog.error("لمس اجرا نشد؛ سرویس لمس را بررسی کن")
                                 }
                             }
@@ -141,6 +143,7 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         CrBot.enabled = false
         CrBot.cancelPendingTouch()
+        CrBot.resetSession()
         display?.release(); display = null
         reader?.close(); reader = null
         projection?.stop(); projection = null

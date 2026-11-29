@@ -10,15 +10,18 @@ object CrBot {
     private var lastReadAt = 0L
     private var lastInBattle = false
     @Volatile private var queuedTap: GameAction? = null
+    private data class PendingLearning(val card: String, val role: String, val ownDeck: List<String>, val opponentDeck: List<String>, val elixir: Int, val threats: Int)
+    @Volatile private var pendingLearning: PendingLearning? = null
     private var noPlayUntil = 0L
     private var lastHandSig = ""
     private var lastElixir = 0
     private var wasInBattle = false
-    private const val MIN_READ_MS = 330L
+    private const val MIN_READ_MS = 240L
 
     fun decide(frame: Bitmap): GameAction? {
         if (!enabled) return null
         val ctx = AiSettings.appContext ?: return null
+        CrLearning.init(ctx)
         val now = System.currentTimeMillis()
         // The placement tap is released only by the Accessibility callback after
         // Android confirms that the card-selection gesture completed.
@@ -55,10 +58,11 @@ object CrBot {
         wasInBattle = true
         val handText = (0..3).joinToString(" ") { i ->
             val c = st.hand[i]
-            if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.ready[i]) "✓" else "")
+            if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.handArt.getOrNull(i)?.endsWith("_ev1") == true) " EVO" else "") + (if (st.ready[i]) "✓" else "")
         }
+        val own = if (st.ownDeck.isEmpty()) "" else " | دک خودی: " + st.ownDeck.take(8).joinToString(",")
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$opp"
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$own$opp"
         val sig = st.handArt.joinToString(",")
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")
@@ -86,10 +90,29 @@ object CrBot {
         }
         lastHandSig = sig
         lastElixir = st.elixir
+        val chosenCard = st.hand[play.handIndex]!!
+        val role = if (play.note.contains("دفاع")) "defense" else if (play.note.contains("حمله") || play.note.contains("پشتیبان")) "attack" else "cycle"
+        pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         queuedTap = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
         noPlayUntil = now + 1400L
         AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note} | در انتظار تأیید لمس کارت")
         return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}", cardSelection = true)
+    }
+
+
+    /** Reset all per-session/per-battle memory so a newly selected deck is never constrained by the previous one. */
+    @Synchronized
+    fun resetSession() {
+        vision?.reset()
+        queuedTap = null
+        pendingLearning = null
+        noPlayUntil = 0L
+        lastHandSig = ""
+        lastElixir = 0
+        lastReadAt = 0L
+        lastInBattle = false
+        wasInBattle = false
+        failures = 0
     }
 
     /** Clear a queued placement when screen capture or the bot is stopped. */
@@ -105,11 +128,24 @@ object CrBot {
         val next = queuedTap
         queuedTap = null
         if (!success) {
+            pendingLearning = null
             AdviceLog.error("انتخاب کارت تأیید نشد؛ لمس محل استقرار لغو شد")
             noPlayUntil = System.currentTimeMillis() + 900L
             return null
         }
         noPlayUntil = System.currentTimeMillis() + 1400L
         return next
+    }
+
+    /** Count a move only after Android confirms the placement gesture, not just the card tap. */
+    @Synchronized
+    fun onPlacementCompleted(success: Boolean) {
+        val pending = pendingLearning
+        pendingLearning = null
+        if (success && pending != null) {
+            CrLearning.recordMove(pending.card, pending.role, pending.ownDeck, pending.opponentDeck, pending.elixir, pending.threats)
+        } else if (!success) {
+            AdviceLog.error("قرار دادن کارت تأیید نشد؛ این حرکت در حافظهٔ یادگیری ثبت نشد")
+        }
     }
 }
