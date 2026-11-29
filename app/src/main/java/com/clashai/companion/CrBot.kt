@@ -11,14 +11,18 @@ object CrBot {
     private var failures = 0
     private var lastReadAt = 0L
     private var lastInBattle = false
-    @Volatile private var queuedTap: GameAction? = null
+    /** While a card-play gesture is on its way (about 0.2 s) nothing else is decided. */
+    @Volatile private var inFlightUntil = 0L
     private data class PendingLearning(val card: String, val role: String, val ownDeck: List<String>, val opponentDeck: List<String>, val elixir: Int, val threats: Int)
     @Volatile private var pendingLearning: PendingLearning? = null
     private var noPlayUntil = 0L
     private var lastHandSig = ""
     private var lastElixir = 0
     private var wasInBattle = false
-    private const val MIN_READ_MS = 240L
+    private var prevTimeLeft = -1
+    private val oppElixir = CrElixirModel()
+    // Read the screen again as soon as the last read is done; the read itself takes the time.
+    private const val MIN_READ_MS = 90L
 
     /** The vision engine, shared with the learner. */
     fun visionFor(ctx: Context): CrVision? {
@@ -42,9 +46,8 @@ object CrBot {
         CrLearning.init(ctx)
         CrPlayMemory.init(ctx)
         val now = System.currentTimeMillis()
-        // The placement tap is released only by the Accessibility callback after
-        // Android confirms that the card-selection gesture completed.
-        if (queuedTap != null) return GameAction.Wait
+        // The play gesture (card + tile) is released by the Accessibility callback.
+        if (now < inFlightUntil) return GameAction.Wait
         if (now - lastReadAt < MIN_READ_MS) return if (lastInBattle) GameAction.Wait else null
         var v = vision
         if (v == null) {
@@ -71,39 +74,54 @@ object CrBot {
         failures = 0
         lastInBattle = st.inBattle
         if (!st.inBattle) {
-            if (wasInBattle) { vv.reset(); wasInBattle = false }
+            if (wasInBattle) { vv.reset(); oppElixir.reset(); prevTimeLeft = -1; wasInBattle = false }
             return null
         }
         wasInBattle = true
+        // A new battle starts without a non-battle frame in between: the timer jumps up.
+        if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) oppElixir.reset()
+        prevTimeLeft = st.timeLeft
+        val enemyElixir = oppElixir.update(st, vv.data, now)
+
         val handText = (0..3).joinToString(" ") { i ->
             val c = st.hand[i]
             if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.handArt.getOrNull(i)?.endsWith("_ev1") == true) " EVO" else "") + (if (st.ready[i]) "✓" else "")
         }
         val own = if (st.ownDeck.isEmpty()) "" else " | دک خودی: " + st.ownDeck.take(8).joinToString(",")
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | دشمن ${st.enemies.size} | $handText$own$opp"
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp"
         val sig = st.handArt.joinToString(",")
+        // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")
             return GameAction.Wait
         }
-        // Fail safe: never play a guessed card when any of the four hand slots is not recognised.
-        if (st.hand.size < 4 || (0..3).any { st.hand[it] == null }) {
+        // Fail safe: never play a guessed card. One unreadable slot (the card that was just played is still
+        // sliding in) is fine, because only recognised cards are ever chosen; two or more unknown slots is not.
+        if (st.hand.size < 4 || st.hand.count { it != null } < 3) {
             AdviceLog.info("$head | تشخیص کارت نامطمئن؛ حرکت انجام نشد")
             return GameAction.Wait
         }
-        // What was learned from watching comes first, when it fits the situation well; else the built-in play.
+        // What was learned from watching helps the brain (extra places to try and a bonus for them).
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
-        val brainPlay = try { b?.choose(st, learned) } catch (e: Throwable) { null }
-        val play = brainPlay ?: learned ?: policy?.choose(st)
+        val brainPlay = try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
+        // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
+        val threatNow = st.enemies.any { it.ty <= 16 }
+        val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
+        val play = brainPlay ?: (if (learnedOk) learned else null) ?: policy?.choose(st, enemyElixir, b == null)
         if (play == null) {
             AdviceLog.info("$head | صبر")
             return GameAction.Wait
         }
         if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) {
             AdviceLog.error("حرکت نامعتبر تشخیص داده شد؛ لمس لغو شد")
+            return GameAction.Wait
+        }
+        val chosenCard = st.hand[play.handIndex]
+        if (chosenCard == null || !st.ready[play.handIndex] || chosenCard.cost > st.elixir) {
+            AdviceLog.info("$head | کارت انتخابی هنوز آماده نیست")
             return GameAction.Wait
         }
         val card = CrGeo.handCenter(play.handIndex, frame.width, frame.height)
@@ -114,13 +132,12 @@ object CrBot {
         }
         lastHandSig = sig
         lastElixir = st.elixir
-        val chosenCard = st.hand[play.handIndex]!!
         val role = if (play.note.contains("دفاع")) "defense" else if (play.note.contains("حمله") || play.note.contains("پشتیبان")) "attack" else "cycle"
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
-        queuedTap = GameAction.Tap(tile[0], tile[1], "محل استقرار ${play.note}")
-        noPlayUntil = now + 1400L
-        AdviceLog.info("$head | انتخاب ${st.hand[play.handIndex]?.name} | ${play.note} | ${b?.lastExplain ?: ""} | در انتظار تأیید لمس کارت")
-        return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}", cardSelection = true)
+        noPlayUntil = now + 900L
+        inFlightUntil = now + 600L
+        AdviceLog.info("$head | انتخاب ${chosenCard.name} | ${play.note} | ${b?.lastExplain ?: ""} | ارسال یک‌جای لمس کارت و زمین")
+        return GameAction.Play(card[0], card[1], tile[0], tile[1], "${chosenCard.name} ← ${play.note}")
     }
 
 
@@ -128,7 +145,9 @@ object CrBot {
     @Synchronized
     fun resetSession() {
         vision?.reset()
-        queuedTap = null
+        oppElixir.reset()
+        prevTimeLeft = -1
+        inFlightUntil = 0L
         pendingLearning = null
         noPlayUntil = 0L
         lastHandSig = ""
@@ -142,34 +161,33 @@ object CrBot {
     /** Clear a queued placement when screen capture or the bot is stopped. */
     @Synchronized
     fun cancelPendingTouch() {
-        queuedTap = null
+        inFlightUntil = 0L
         noPlayUntil = System.currentTimeMillis() + 900L
     }
 
-    /** Called only from the Accessibility gesture result callback. */
+    /** Kept for compatibility with the old two-gesture flow; the card and the tile are now one gesture. */
     @Synchronized
     fun onCardSelectionCompleted(success: Boolean): GameAction? {
-        val next = queuedTap
-        queuedTap = null
         if (!success) {
             pendingLearning = null
-            AdviceLog.error("انتخاب کارت تأیید نشد؛ لمس محل استقرار لغو شد")
-            noPlayUntil = System.currentTimeMillis() + 900L
-            return null
+            inFlightUntil = 0L
+            noPlayUntil = System.currentTimeMillis() + 300L
         }
-        noPlayUntil = System.currentTimeMillis() + 1400L
-        return next
+        return null
     }
 
-    /** Count a move only after Android confirms the placement gesture, not just the card tap. */
+    /** Count a move only after Android confirms the whole play gesture (card tap + tile tap). */
     @Synchronized
     fun onPlacementCompleted(success: Boolean) {
         val pending = pendingLearning
         pendingLearning = null
+        inFlightUntil = 0L
         if (success && pending != null) {
             CrLearning.recordMove(pending.card, pending.role, pending.ownDeck, pending.opponentDeck, pending.elixir, pending.threats)
         } else if (!success) {
-            AdviceLog.error("قرار دادن کارت تأیید نشد؛ این حرکت در حافظهٔ یادگیری ثبت نشد")
+            // A failed gesture is retried quickly instead of freezing the bot for a second and a half.
+            noPlayUntil = System.currentTimeMillis() + 250L
+            AdviceLog.error("قرار دادن کارت تأیید نشد؛ دوباره تلاش می‌شود")
         }
     }
 }

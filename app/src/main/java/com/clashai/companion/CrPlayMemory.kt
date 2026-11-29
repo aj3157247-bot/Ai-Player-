@@ -88,6 +88,11 @@ object CrPlayMemory {
         get() = prefs?.getBoolean("use_brain", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("use_brain", v)?.apply() }
 
+    /** Whether the video-learning mode presses Watch / goes back by itself on the TV Royale screen (on by default). */
+    var autoTv: Boolean
+        get() = prefs?.getBoolean("auto_tv", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("auto_tv", v)?.apply() }
+
     private fun load() {
         samples.clear()
         byCard.clear()
@@ -287,6 +292,35 @@ object CrPlayMemory {
             }
         }
         return best
+    }
+
+    /**
+     * Where this card was put in the most similar remembered situations (replays of strong players included):
+     * up to three (x, y, strength), the strongest first. The tactical brain tries these places and rewards them.
+     */
+    fun placements(st: CrState, cardName: String): List<FloatArray> {
+        if (!loaded) return emptyList()
+        val feats = stateFeatures(st)
+        val out = ArrayList<FloatArray>()
+        synchronized(lock) {
+            if (samples.size < MIN_TOTAL) return emptyList()
+            val list = byCard[cardName] ?: return emptyList()
+            val near = ArrayList<Pair<Float, Sample>>()
+            for (s in list) {
+                if (s.tx < 0) continue
+                near.add(Pair(dist(feats, s.f), s))
+            }
+            if (near.size < 2) return emptyList()
+            near.sortBy { it.first }
+            for (k in 0 until Math.min(3, near.size)) {
+                val d = near[k].first
+                if (d > MAX_DIST * 1.6f) break
+                val w = near[k].second.w * exp(-(d / 0.15f) * (d / 0.15f))
+                out.add(floatArrayOf(near[k].second.tx.toFloat(), near[k].second.ty.toFloat(), w))
+            }
+        }
+        out.sortByDescending { it[2] }
+        return out
     }
 
     // ---- Numbers for the screen ----

@@ -312,8 +312,251 @@ class CrBrain(ctx: Context) {
         return any
     }
 
+    // ---- Counter knowledge ----
+
+    private val fastNames = setOf(
+        "hog_rider", "hog", "balloon", "ram_rider", "battle_ram", "royal_hog", "miner", "goblin_drill",
+        "wall_breaker", "skeleton_barrel", "bandit", "boss_bandit", "dark_prince", "prince", "royal_ghost"
+    )
+    private val tankNames = setOf(
+        "giant", "golem", "royal_giant", "lava_hound", "pekka", "mega_knight", "electro_giant", "goblin_giant",
+        "giant_skeleton", "rune_giant", "elixir_golem_large", "goblinstein", "goblin_demolisher"
+    )
+    private val swarmNames = setOf(
+        "skeleton", "bat", "goblin", "spear_goblin", "minion", "ice_spirit", "fire_spirit", "electro_spirit",
+        "heal_spirit", "bomber", "barbarian"
+    )
+    private val winConNames = setOf(
+        "giant", "golem", "royal_giant", "lava_hound", "pekka", "mega_knight", "electro_giant", "goblin_giant",
+        "giant_skeleton", "rune_giant", "elixir_golem", "hog_rider", "balloon", "ram_rider", "battle_ram",
+        "royal_hogs", "prince", "dark_prince", "miner", "wall_breakers", "goblin_drill", "goblin_barrel",
+        "graveyard", "mortar", "x_bow", "skeleton_barrel", "boss_bandit", "goblin_machine", "goblinstein"
+    )
+    private val airCards = setOf(
+        "balloon", "lava_hound", "minions", "minion_horde", "mega_minion", "baby_dragon", "inferno_dragon",
+        "electro_dragon", "skeleton_dragons", "flying_machine", "phoenix", "bats"
+    )
+
+    private fun wOf(name: String): Int = when {
+        name in fastNames -> 4
+        name in tankNames -> 3
+        name in swarmNames -> 1
+        else -> 2
+    }
+
+    /** The match level, from the strongest tower reading (an undamaged tower shows the full value; level 1 princess: 1400). */
+    private fun levelOf(st: CrState): Float {
+        var mx = -1f
+        for (n in listOf("left_ally_princess", "right_ally_princess", "left_enemy_princess", "right_enemy_princess")) {
+            val v = st.towers[n] ?: -1f
+            if (v > mx) mx = v
+        }
+        return if (mx > 0f) Math.min(Math.max(mx / 1400f, 1f), 6f) else 3.2f
+    }
+
+    /** The enemy units of the lane that matters most (the lane with the biggest threat). */
+    private fun mainGroup(threats: List<CrDet>): List<CrDet> {
+        var l = 0
+        var r = 0
+        for (t in threats) {
+            if (t.tx < 9) l += wOf(t.unit.name) else r += wOf(t.unit.name)
+        }
+        val left = l >= r
+        val g = threats.filter { (it.tx < 9) == left }
+        return if (g.isEmpty()) threats else g
+    }
+
+    private fun canHitAir(cardName: String): Boolean {
+        val c = cards[cardName] ?: return false
+        for (s in c.summons) {
+            val u = units[s.first] ?: continue
+            if (u.air) return true
+        }
+        return false
+    }
+
+    /** Keep the only answer to something the opponent is known to have, unless it is needed right now. */
+    private fun holdPenalty(cardName: String, st: CrState): Float {
+        var p = 0f
+        if (canHitAir(cardName) && st.opponentCards.any { it in airCards }) {
+            var n = 0
+            for (i in 0..3) {
+                val c = st.hand[i] ?: continue
+                if (canHitAir(c.name)) n++
+            }
+            if (n <= 1) p += 1.5f
+        }
+        return p
+    }
+
+    /**
+     * How well a card of ours fights a group of enemy units: above 1 it wins the fight (our tower's help included),
+     * below 1 it loses, about 0.1 when it cannot even hit them. The elixir traded is part of the number.
+     */
+    fun matchup(cardName: String, group: List<CrDet>, m: Float): Float {
+        val c = cards[cardName] ?: return 0f
+        if (c.type == "spell" || group.isEmpty()) return 0f
+        var ownHp = 0f
+        var airHp = 0f
+        var hasBuilding = false
+        val own = ArrayList<FloatArray>()
+        var bestRange = 0f
+        for (s in c.summons) {
+            val u = units[s.first] ?: continue
+            val n = s.second.toFloat()
+            if (u.dmg > 0f && u.rng > bestRange) bestRange = u.rng
+            ownHp += u.hp * n
+            if (u.fly) airHp += u.hp * n
+            if (u.bld) hasBuilding = true
+            val dps = u.dmg / Math.max(u.hs, 0.4f) * n
+            own.add(floatArrayOf(dps, if (u.air) 1f else 0f, if (u.gnd) 1f else 0f, if (u.onlyB) 1f else 0f, if (u.area > 0f) 1f else 0f))
+        }
+        if (own.isEmpty() || ownHp <= 0f) return 0f
+        val airShare = airHp / ownHp
+        var eHp = 0f
+        var eValue = 0f
+        var eDps = 0f
+        var buildingTargeters = false
+        var speedSum = 0f
+        var speedN = 0
+        for (d in group) {
+            val e = units[d.unit.name] ?: continue
+            if (e.spd > 0f) {
+                speedSum += e.spd
+                speedN++
+            }
+            eHp += e.hp
+            eValue += valueOf(d.unit.name)
+            if (e.onlyB) buildingTargeters = true
+            // Units that go only for buildings ignore our troops; a building of ours draws them.
+            val hitsUs = if (e.onlyB) hasBuilding else true
+            if (hitsUs) {
+                val vsGround = if (e.gnd) 1f else 0f
+                val vsAir = if (e.air) 1f else 0f
+                eDps += e.dmg / Math.max(e.hs, 0.4f) * ((1f - airShare) * vsGround + airShare * vsAir)
+            }
+        }
+        if (eHp <= 0f) return 0f
+        var ownDps = 0f
+        for (o in own) {
+            var canHit = 0
+            for (d in group) {
+                val e = units[d.unit.name] ?: continue
+                val ok = (if (e.fly) o[1] > 0f else o[2] > 0f) && (o[3] == 0f || e.bld)
+                if (ok) canHit++
+            }
+            if (canHit == 0) continue
+            val frac = canHit.toFloat() / group.size
+            val splash = if (o[4] > 0f) Math.min(1f + 0.5f * (canHit - 1), 3f) else 1f
+            ownDps += o[0] * frac * splash
+        }
+        if (ownDps <= 0f) return if (hasBuilding && buildingTargeters) 0.9f else 0.1f
+        val towerHelp = 45f
+        // Shooters and buildings hit the enemy for free while it walks up to them.
+        val eSpeed = if (speedN > 0) speedSum / speedN else 1f
+        val approach = Math.min(Math.max(bestRange - 1f, 0f) / Math.max(eSpeed, 0.6f), 4f)
+        val eHpLeft = Math.max(eHp - ownDps * approach * 0.8f, eHp * 0.2f)
+        val tKill = eHpLeft / (ownDps + towerHelp)
+        val tDie = if (eDps <= 0f) 20f else ownHp / eDps
+        val win = Math.min(tDie / tKill, 3f)
+        val eff = ((eValue + 1.5f) / (c.cost + 1.5f)).coerceIn(0.5f, 1.5f)
+        return win * eff
+    }
+
+    private fun nearestTile(x: Int, y: Int, tiles: Set<Int>): IntArray? {
+        var best: IntArray? = null
+        var bd = Int.MAX_VALUE
+        for (k in tiles) {
+            val tx = k % 18
+            val ty = k / 18
+            if (ty > 14) continue
+            val d = (tx - x) * (tx - x) + (ty - y) * (ty - y)
+            if (d < bd) {
+                bd = d
+                best = intArrayOf(tx, ty)
+            }
+        }
+        return best
+    }
+
+    /** Where a defender goes: a building in the middle (it pulls hogs and giants), shooters behind the tower, melee in front of it. */
+    private fun defenseTile(name: String, info: SimCard, group: List<CrDet>, tiles: Set<Int>): IntArray? {
+        val closest = group.minByOrNull { it.ty } ?: return null
+        val left = closest.tx < 9
+        var bld = false
+        var ranged = false
+        var splash = false
+        for (s in info.summons) {
+            val u = units[s.first] ?: continue
+            if (u.bld) bld = true
+            if (u.rng >= 4f) ranged = true
+            if (u.area > 0f) splash = true
+        }
+        val fast = closest.unit.name in fastNames
+        val tx: Int
+        val ty: Int
+        if (bld) {
+            tx = if (left) 8 else 9
+            ty = 9
+        } else if (ranged) {
+            tx = if (left) 6 else 11
+            ty = (closest.ty - 6).coerceIn(5, 9)
+        } else if (fast) {
+            tx = closest.tx.coerceIn(3, 14)
+            ty = (closest.ty - 3).coerceIn(8, 12)
+        } else if (splash) {
+            tx = if (left) 5 else 12
+            ty = (closest.ty - 4).coerceIn(7, 11)
+        } else {
+            tx = closest.tx.coerceIn(3, 14)
+            ty = (closest.ty - 3).coerceIn(9, 13)
+        }
+        return nearestTile(tx, ty, tiles)
+    }
+
+    /**
+     * A must-answer attack (something across the bridge, or a fast unit coming): the card in hand that fights
+     * what is coming best, put where it works. Used when the simulation did not find a clear play.
+     */
+    private fun defend(st: CrState, ply: List<Int>, group: List<CrDet>, m: Float, tiles: Set<Int>): CrPlay? {
+        val closest = group.minByOrNull { it.ty } ?: return null
+        val fast = group.any { it.unit.name in fastNames }
+        val danger = closest.ty <= 13 || (fast && closest.ty <= 19)
+        if (!danger) return null
+        var best: CrPlay? = null
+        var bestMu = 0.45f
+        for (i in ply) {
+            val card = st.hand[i] ?: continue
+            val info = cards[card.name] ?: continue
+            var mu: Float
+            var tile: IntArray?
+            if (info.type == "spell") {
+                if (info.spellDmg <= 0f) continue
+                var kill = 0f
+                for (d in group) {
+                    val e = units[d.unit.name] ?: continue
+                    val dd = Math.hypot((d.tx - closest.tx).toDouble(), (d.ty - closest.ty).toDouble()).toFloat()
+                    if (dd <= info.spellR && e.hp <= info.spellDmg) kill += valueOf(d.unit.name)
+                }
+                mu = kill * 1.3f / Math.max(card.cost, 1)
+                tile = intArrayOf(closest.tx.coerceIn(0, 17), (closest.ty - 1).coerceIn(0, 31))
+            } else {
+                mu = matchup(card.name, group, m)
+                if (card.name in winConNames) mu *= 0.85f
+                tile = defenseTile(card.name, info, group, tiles)
+            }
+            val t = tile ?: continue
+            if (mu > bestMu) {
+                bestMu = mu
+                best = CrPlay(i, t[0], t[1], "دفاع " + card.name)
+            }
+        }
+        if (best != null) lastExplain = "مغز: دفاع اجباری " + st.hand[best.handIndex]?.name + " (%.1f)".format(bestMu)
+        return best
+    }
+
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
-    fun choose(st: CrState, learned: CrPlay?): CrPlay? {
+    fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f): CrPlay? {
         lastExplain = ""
         val ply = ArrayList<Int>()
         for (i in 0..3) {
@@ -321,19 +564,15 @@ class CrBrain(ctx: Context) {
             if (st.ready[i] && st.elixir >= c.cost && cards.containsKey(c.name)) ply.add(i)
         }
         if (ply.isEmpty()) return null
-        // The level of the match, from a tower's hit points (level 1 princess tower: 1400).
-        var m = 3.2f
-        for (n in listOf("left_ally_princess", "right_ally_princess", "left_enemy_princess", "right_enemy_princess")) {
-            val v = st.towers[n] ?: -1f
-            if (v > 0f) {
-                m = Math.min(Math.max(v / 1400f, 1f), 6f)
-                break
-            }
-        }
+        val m = levelOf(st)
         val base = buildWorld(st, m)
-        val threat = st.enemies.any { it.ty <= 18 }
+        val threats = st.enemies.filter { it.ty <= 18 || (it.ty <= 23 && it.unit.name in fastNames) }
+        val threat = threats.isNotEmpty()
+        val group: List<CrDet> = if (threat) mainGroup(threats) else emptyList()
         val dbl = st.overtime || (st.timeLeft in 0..60)
-        val reserve = if (dbl) 4 else 6
+        // An opponent who has just spent his elixir cannot answer: punish him sooner.
+        val punish = enemyElixir <= 3.5f
+        val reserve = if (dbl) 4 else if (punish) 5 else 6
         if (!threat && st.elixir < reserve) return null
         val baseRun = copy(base)
         run(baseRun, 8f, m)
@@ -348,6 +587,9 @@ class CrBrain(ctx: Context) {
         for (i in ply) {
             val card = st.hand[i]!!
             val info = cards[card.name]!!
+            val mu = if (info.type != "spell" && group.isNotEmpty()) matchup(card.name, group, m) else 1f
+            val hold = if (threat) 0f else holdPenalty(card.name, st)
+            val seenPlaces: List<FloatArray> = if (info.type == "spell") emptyList<FloatArray>() else CrPlayMemory.placements(st, card.name)
             val cand = ArrayList<IntArray>()
             if (info.type == "spell") {
                 val seen = HashSet<Int>()
@@ -375,7 +617,13 @@ class CrBrain(ctx: Context) {
                     }
                     if (added >= 3) break
                 }
+                if (threat) defenseTile(card.name, info, group, tileSet)?.let { cand.add(it) }
                 if (learned != null && learned.handIndex == i) cand.add(intArrayOf(learned.tx, learned.ty))
+                for (pl in seenPlaces) {
+                    val sx = pl[0].toInt()
+                    val sy = pl[1].toInt()
+                    if ((sy * 18 + sx) in tileSet) cand.add(intArrayOf(sx, sy))
+                }
             }
             for (p in cand) {
                 val w = copy(base)
@@ -383,17 +631,37 @@ class CrBrain(ctx: Context) {
                 run(w, 8f, m)
                 // A unit that stays alive is worth half its cost by the score; a spell leaves nothing behind.
                 var net = score(w) - baseScore - (if (info.type == "spell") 0.8f else 0.5f) * card.cost
+                // The counter: a card that beats what is coming gains, one that cannot even hit it loses.
+                if (group.isNotEmpty() && info.type != "spell") {
+                    net += 1.8f * (Math.min(mu, 3f) - 1f)
+                    if (mu < 0.25f) net -= 2f
+                }
+                net -= hold
                 if (learned != null && learned.handIndex == i && Math.abs(learned.tx - p[0]) + Math.abs(learned.ty - p[1]) <= 3) net += 1.5f
+                for (pl in seenPlaces) {
+                    if (Math.abs(pl[0] - p[0]) + Math.abs(pl[1] - p[1]) <= 2f) {
+                        net += 0.6f * Math.min(pl[2], 2f)
+                        break
+                    }
+                }
                 // Spending elixir with nothing to answer needs a real gain.
-                val need = 0.15f * card.cost + (if (threat) 0.3f else 1.0f)
+                val need = 0.1f * card.cost + (if (threat) 0.2f else if (punish) 0.6f else 0.9f)
                 if (net >= need && net > bestNet) {
                     bestNet = net
-                    best = CrPlay(i, p[0], p[1], "مغز تاکتیکی " + card.name)
+                    best = CrPlay(i, p[0], p[1], (if (threat) "دفاع مغز " else "حمله مغز ") + card.name)
                     bestNote = card.name + " (" + p[0] + "," + p[1] + ") +" + "%.1f".format(net)
                 }
             }
         }
-        lastExplain = if (best != null) "مغز: $bestNote" else "مغز: بازی نکردن بهتر است"
-        return best
+        if (best != null) {
+            lastExplain = "مغز: $bestNote"
+            return best
+        }
+        if (threat) {
+            val forced = defend(st, ply, group, m, tileSet)
+            if (forced != null) return forced
+        }
+        lastExplain = "مغز: بازی نکردن بهتر است"
+        return null
     }
 }

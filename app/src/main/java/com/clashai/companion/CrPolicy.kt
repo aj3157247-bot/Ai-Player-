@@ -81,7 +81,11 @@ class CrPolicy(private val data: CrData) {
         else -> "cycle"
     }
 
-    fun choose(st: CrState): CrPlay? {
+    /**
+     * [enemyElixir] is the estimate of the opponent's elixir (low: punish sooner). With [allowDefense] false the
+     * defending is left to the tactical brain, which picks the counter by how the cards really fight.
+     */
+    fun choose(st: CrState, enemyElixir: Float = 5f, allowDefense: Boolean = true): CrPlay? {
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
             st.ready[i] && c != null && c.cost >= 0 && c.cost <= st.elixir
@@ -123,7 +127,7 @@ class CrPolicy(private val data: CrData) {
         if (bestSpell != null) return bestSpell
 
         // 2. Defend.
-        if (threats.isNotEmpty()) {
+        if (allowDefense && threats.isNotEmpty()) {
             var value = 0
             var left = 0
             var right = 0
@@ -184,7 +188,8 @@ class CrPolicy(private val data: CrData) {
 
         // 4. Attack or save elixir.
         val opening = st.timeLeft >= 160 && st.allies.isEmpty()
-        val needElixir = if (opening) 7 else 8
+        val dbl = st.overtime || st.timeLeft in 0..60
+        val needElixir = if (opening) 6 else if (enemyElixir <= 3.5f) 5 else if (dbl) 7 else 8
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         val leftWeak = when {
@@ -231,7 +236,7 @@ class CrPolicy(private val data: CrData) {
                 }
             }
             // Never waste elixir: the cheapest troop behind the king, on the side of the nearest enemy.
-            val cycleThreshold = 8
+            val cycleThreshold = if (dbl) 8 else 9
             if (st.elixir >= cycleThreshold || opening) {
                 var cheap = -1
                 for (i in playable) {

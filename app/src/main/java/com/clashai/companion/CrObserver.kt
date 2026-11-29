@@ -143,8 +143,11 @@ object CrObserver {
         if (!st.inBattle) {
             if (inBattle) endBattle(v)
             AdviceLog.info("در حال یادگیری؛ منتظر شروع بازی")
+            // On the TV Royale screen the navigator presses Watch (and goes back after a replay) by itself.
+            if (mode == CrRunMode.LEARN_VIDEO) CrTvNavigator.onIdle(frame)
             return
         }
+        if (mode == CrRunMode.LEARN_VIDEO) CrTvNavigator.onBattle()
         if (!inBattle) {
             inBattle = true
             used.clear()
@@ -248,6 +251,7 @@ object CrObserver {
         pending = null
         prev = null
         used.clear()
+        CrTvNavigator.reset()
         AutoTouchService.setLearningBadge(false, "")
     }
 }

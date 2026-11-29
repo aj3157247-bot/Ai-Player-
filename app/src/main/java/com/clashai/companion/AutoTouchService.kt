@@ -150,6 +150,66 @@ class AutoTouchService : AccessibilityService() {
         }
     }
 
+    /**
+     * Plays a card as ONE gesture: tap the card, then tap the tile a moment later. The old way sent two separate
+     * gestures and waited for the first one to be confirmed (about 0.5 s); this one takes about 0.2 s.
+     */
+    private fun play(a: GameAction.Play): Boolean {
+        val dm = realDisplayMetrics()
+        val okRange = 0.02f..0.98f
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0 ||
+            a.cardX !in okRange || a.cardY !in okRange || a.tileX !in okRange || a.tileY !in okRange) {
+            AdviceLog.error("لمس لغو شد: مختصات خارج از محدودهٔ امن است")
+            return false
+        }
+        val cx = a.cardX * dm.widthPixels
+        val cy = a.cardY * dm.heightPixels
+        val tx = a.tileX * dm.widthPixels
+        val ty = a.tileY * dm.heightPixels
+        showMarker(a.tileX, a.tileY, a.label)
+        val cardPath = Path().apply { moveTo(cx, cy) }
+        val tilePath = Path().apply { moveTo(tx, ty) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(cardPath, 0, TAP_MS))
+            .addStroke(GestureDescription.StrokeDescription(tilePath, TAP_MS + CARD_TO_TILE_GAP_MS, TAP_MS))
+            .build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                AdviceLog.info("کارت گذاشته شد: ${a.label}")
+                CrBot.onPlacementCompleted(true)
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                AdviceLog.error("لمس لغو شد: ${a.label}")
+                CrBot.onPlacementCompleted(false)
+            }
+        }, mainHandler)
+    }
+
+    /** A plain tap used only by the TV Royale navigator (never for playing cards). */
+    private fun plainTap(xFraction: Float, yFraction: Float): Boolean {
+        val dm = realDisplayMetrics()
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0 || xFraction !in 0.02f..0.98f || yFraction !in 0.02f..0.98f) return false
+        val path = Path().apply { moveTo(xFraction * dm.widthPixels, yFraction * dm.heightPixels) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 70))
+            .build()
+        showMarker(xFraction, yFraction, "TV Royale")
+        return dispatchGesture(gesture, null, null)
+    }
+
+    private fun plainSwipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long): Boolean {
+        val dm = realDisplayMetrics()
+        if (dm.widthPixels <= 0 || dm.heightPixels <= 0) return false
+        val path = Path().apply {
+            moveTo(x1 * dm.widthPixels, y1 * dm.heightPixels)
+            lineTo(x2 * dm.widthPixels, y2 * dm.heightPixels)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
     override fun onDestroy() {
         try { badgeView?.let { if (it.parent != null) windowManager?.removeView(it) } } catch (_: Exception) { }
         badgeView = null
@@ -166,10 +226,34 @@ class AutoTouchService : AccessibilityService() {
             instance?.badge(on, text)
         }
 
+        /** Pause between the card tap and the tile tap inside one play gesture. */
+        private const val TAP_MS = 40L
+        private const val CARD_TO_TILE_GAP_MS = 110L
+
         fun perform(action: GameAction): Boolean {
-            if (CrMode.learning) return false   // learning never touches the screen
+            if (CrMode.learning) return false   // learning never plays cards
             val service = instance ?: return false
-            return if (action is GameAction.Tap) service.tap(action.x, action.y, action.label, action.cardSelection) else true
+            return when (action) {
+                is GameAction.Tap -> service.tap(action.x, action.y, action.label, action.cardSelection)
+                is GameAction.Play -> service.play(action)
+                else -> true
+            }
+        }
+
+        /** TV Royale navigation (press Watch, scroll, go back). Only allowed in the video-learning mode. */
+        fun tvTap(x: Float, y: Float): Boolean {
+            if (CrMode.current != CrRunMode.LEARN_VIDEO) return false
+            return instance?.plainTap(x, y) ?: false
+        }
+
+        fun tvSwipe(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+            if (CrMode.current != CrRunMode.LEARN_VIDEO) return false
+            return instance?.plainSwipe(x1, y1, x2, y2, 380L) ?: false
+        }
+
+        fun tvBack(): Boolean {
+            if (CrMode.current != CrRunMode.LEARN_VIDEO) return false
+            return instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK) ?: false
         }
     }
 }

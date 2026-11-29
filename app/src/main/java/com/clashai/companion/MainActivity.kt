@@ -82,6 +82,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var stats by remember { mutableStateOf(CrPlayMemory.stats()) }
     var useLearned by remember { mutableStateOf(CrPlayMemory.useLearned) }
     var useBrain by remember { mutableStateOf(CrPlayMemory.useBrain) }
+    var autoTv by remember { mutableStateOf(CrPlayMemory.autoTv) }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
@@ -89,6 +90,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             stats = CrPlayMemory.stats()
             useLearned = CrPlayMemory.useLearned
             useBrain = CrPlayMemory.useBrain
+            autoTv = CrPlayMemory.autoTv
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -137,7 +139,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("یادگیری از مشاهده (جدا از لمس خودکار)", style = MaterialTheme.typography.titleMedium)
-                        Text("در این حالت ربات هیچ لمسی انجام نمی‌دهد و فقط می‌بیند. یک علامت قرمز بالای صفحه نشان می‌دهد که در حال یادگیری است. اول سرویس لمس (مرحله ۱) را فعال کن.", style = MaterialTheme.typography.bodySmall)
+                        Text("در این حالت ربات هیچ کارتی نمی‌گذارد و فقط می‌بیند. در «یادگیری از ویدئو TV Royale» با روشن بودن گزینهٔ خودکار، فقط دکمهٔ Watch و برگشت را لمس می‌کند و ویدئوها را یکی‌یکی می‌بیند و یاد می‌گیرد؛ فقط کافی است صفحهٔ TV Royale (لیست بازی‌ها) را باز بگذاری. یک علامت قرمز بالای صفحه نشان می‌دهد که در حال یادگیری است. اول سرویس لمس (مرحله ۱) را فعال کن.", style = MaterialTheme.typography.bodySmall)
                         if (running && CrMode.learning) {
                             Text(
                                 if (mode == CrRunMode.LEARN_VIDEO) "● در حال یادگیری از ویدئو TV Royale" else "● در حال یادگیری از بازی خودم",
@@ -151,6 +153,11 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Text("شروع یادگیری از ویدئو TV Royale")
                         }
                         OutlinedButton(onClick = onStopCapture, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("توقف یادگیری") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("خودکار: تماشای پشت‌سرهم ویدئوهای TV Royale")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = autoTv, onCheckedChange = { autoTv = it; CrPlayMemory.autoTv = it })
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("مغز تاکتیکی (شبیه‌ساز ۸ ثانیه‌ای) در لمس خودکار")
                             Spacer(Modifier.weight(1f))
@@ -205,7 +212,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             })
                         }
                         Text(learningStatus, style = MaterialTheme.typography.bodySmall)
-                        Text("در این نسخه، حرکت‌های تأییدشدهٔ Ai-Player و نتیجهٔ مسابقه در حافظهٔ محلی ثبت می‌شوند و ترجیح کارت‌ها را به‌صورت محدود تنظیم می‌کنند. تحلیل مستقیم Replayهای TV Royale و آموزش مدل عصبی هنوز در مرحلهٔ بعدی است.", style = MaterialTheme.typography.bodySmall)
+                        Text("در این نسخه، حرکت‌های تأییدشدهٔ Ai-Player و نتیجهٔ مسابقه در حافظهٔ محلی ثبت می‌شوند و ترجیح کارت‌ها را به‌صورت محدود تنظیم می‌کنند. یادگیری از ویدئوهای TV Royale در بخش «یادگیری از مشاهده» فعال است و حرکت‌های آن هم در انتخاب کارت و جای گذاشتن استفاده می‌شود؛ آموزش مدل عصبی هنوز در مرحلهٔ بعدی است.", style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { onMatchResult(true); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت برد") }
                             OutlinedButton(onClick = { onMatchResult(false); learningStatus = CrLearning.summary() }, modifier = Modifier.weight(1f)) { Text("ثبت باخت") }
