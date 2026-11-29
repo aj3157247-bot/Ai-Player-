@@ -96,9 +96,9 @@ object CrBot {
             AdviceLog.info("$head | منتظر اثر حرکت")
             return GameAction.Wait
         }
-        // Fail safe: never play a guessed card. One unreadable slot (the card that was just played is still
-        // sliding in) is fine, because only recognised cards are ever chosen; two or more unknown slots is not.
-        if (st.hand.size < 4 || st.hand.count { it != null } < 3) {
+        // Only recognised cards are ever chosen, so unknown slots never cause a guessed play. The bot waits only
+        // when fewer than two hand cards are recognised (a screen that is still changing or not read at all).
+        if (st.hand.size < 4 || st.hand.count { it != null } < 2) {
             AdviceLog.info("$head | تشخیص کارت نامطمئن؛ حرکت انجام نشد")
             return GameAction.Wait
         }
