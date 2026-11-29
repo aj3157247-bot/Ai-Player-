@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
+    // GrokGameModule depends on a cloud/automation framework not present in this repository snapshot.
+    // Keep its source intact, but exclude it from this local-engine APK until that framework is ported.
+    sourceSets.getByName("main").java.exclude("**/GrokGameModule.kt")
     namespace = "com.aiplayer.companion"
     compileSdk = 35
     defaultConfig {
