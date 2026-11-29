@@ -92,6 +92,13 @@ object CrBot {
         return GameAction.Tap(card[0], card[1], "انتخاب کارت ${st.hand[play.handIndex]?.name}", cardSelection = true)
     }
 
+    /** Clear a queued placement when screen capture or the bot is stopped. */
+    @Synchronized
+    fun cancelPendingTouch() {
+        queuedTap = null
+        noPlayUntil = System.currentTimeMillis() + 900L
+    }
+
     /** Called only from the Accessibility gesture result callback. */
     @Synchronized
     fun onCardSelectionCompleted(success: Boolean): GameAction? {

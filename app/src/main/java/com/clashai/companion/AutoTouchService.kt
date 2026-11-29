@@ -95,7 +95,7 @@ class AutoTouchService : AccessibilityService() {
                 AdviceLog.info("لمس تأیید شد: $label | x=${x.toInt()} y=${y.toInt()}")
                 if (cardSelection) {
                     val placement = CrBot.onCardSelectionCompleted(true)
-                    if (placement != null) {
+                    if (placement is GameAction.Tap) {
                         // Wait for the first gesture's completion before dispatching the tile tap.
                         mainHandler.postDelayed({ tap(placement.x, placement.y, placement.label) }, 360L)
                     }
