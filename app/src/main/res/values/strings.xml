@@ -1,1 +1,3 @@
-
+<resources>
+    <string name="auto_touch_description">اجرای لمس‌هایی که موتور محلی Ai-Player برای بازی پیشنهاد می‌کند. فقط با فعال‌سازی دستی کاربر.</string>
+</resources>
