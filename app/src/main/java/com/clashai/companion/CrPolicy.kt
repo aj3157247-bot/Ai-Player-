@@ -72,9 +72,11 @@ class CrPolicy(private val data: CrData) {
     private fun isSpell(c: CrCard) = c.anywhere && c.name in spellRadius
 
     fun choose(st: CrState): CrPlay? {
+        val builtin = CrActions.choose(st, rnd)
+        if (builtin != null) return builtin
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
-            st.ready[i] && c != null && c.cost <= st.elixir
+            st.ready[i] && c != null && c.cost <= st.elixir && !CrActions.covered(c.name)
         }
         if (playable.isEmpty()) return null
         val dbl = st.overtime || (st.timeLeft in 0..60)

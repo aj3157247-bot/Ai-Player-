@@ -78,7 +78,8 @@ object CrBot {
             val c = st.hand[i]
             if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.ready[i]) "✓" else "")
         }
-        val head = "کلش رویال محلی | الکسیر " + st.elixir + " | دشمن " + st.enemies.size + " | " + handText
+        val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
+        val head = "کلش رویال محلی | الکسیر " + st.elixir + " | دشمن " + st.enemies.size + " | " + handText + opp
 
         // After a play, wait until the screen shows it (hand changed or elixir dropped) or a short time passes.
         val sig = st.handArt.joinToString(",")

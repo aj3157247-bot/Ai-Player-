@@ -21,7 +21,9 @@ class CrState(
     /** Tower HP by name: -1 unknown (standing), 0 destroyed. */
     val towers: Map<String, Float>,
     val allies: List<CrDet>,
-    val enemies: List<CrDet>
+    val enemies: List<CrDet>,
+    /** The opponent's cards worked out so far from the units they played. */
+    val opponentCards: List<String> = emptyList()
 )
 
 /**
@@ -110,6 +112,9 @@ class CrVision(ctx: Context) {
         "ally_king" to intArrayOf(7, 1, 10, 4)
     )
 
+    private val opponent = CrOpponent(data)
+    private val unitTracker = CrUnitTracker(data)
+
     // Memory of the battle so far.
     private var lastCards: Array<String?> = arrayOfNulls(5)
     private val seen = LinkedHashSet<String>()
@@ -127,6 +132,8 @@ class CrVision(ctx: Context) {
         unseenSince.clear()
         lastTimer = -1
         lastOvertime = false
+        opponent.reset()
+        unitTracker.reset()
     }
 
     /** Cards seen in hand so far this battle: the deck, once all 8 have shown up. */
@@ -326,13 +333,25 @@ class CrVision(ctx: Context) {
         val vb = CrImg.sample(px, w, h, vr[0], vr[1], vr[2], vr[3], 368, 489)
         val (probs, ushape) = unitModel.run(vb, 1, 489, 368)
         val channels = ushape[1].toInt()
-        val dets = decodeUnits(probs, channels)
-
-        val allies = dets.filter { it.ally }
-        val enemies = dets.filter { !it.ally }
+        val scored = decodeUnits(probs, channels)
+        val allyUnits = HashSet<Int>()
+        for (u in data.units.indices) {
+            for (cn in seen) {
+                val card = data.cards[cn] ?: continue
+                if (data.units[u].name in card.units) {
+                    allyUnits.add(u)
+                    break
+                }
+            }
+        }
+        val tracked = unitTracker.update(scored.first, scored.second, System.nanoTime() / 1e9, opponent, allyUnits)
+        // What this frame shows of their deck names their units from the next frame on.
+        opponent.update(unitTracker.tracks)
+        val allies = tracked.first
+        val enemies = tracked.second
         val towers = HashMap<String, Float>()
         for (n in tNames) towers[n] = hp[n] ?: -1f
-        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies)
+        return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards)
     }
 
     private fun isColoured(c: Crop): Boolean {
@@ -415,7 +434,43 @@ class CrVision(ctx: Context) {
         return u.ground || u.building
     }
 
-    private fun decodeUnits(probs: FloatArray, channels: Int): List<CrDet> {
+    /** One side's probabilities renamed in favour of some units (see UnitDetector._name_from). */
+    private fun nameSide(probs: FloatArray, nUnits: Int, plane: Int, side: Int, fav: IntArray, others: Float) {
+        val src = FloatArray(nUnits * plane)
+        for (u in 0 until nUnits) for (cell in 0 until plane) src[u * plane + cell] = probs[(2 * u + side) * plane + cell]
+        val isFav = BooleanArray(nUnits)
+        for (f in fav) isFav[f] = true
+        val named = FloatArray(nUnits * plane)
+        for (f in fav) for (cell in 0 until plane) named[f * plane + cell] = src[f * plane + cell]
+        for (cell in 0 until plane) {
+            var maxAll = 0f
+            for (u in 0 until nUnits) if (src[u * plane + cell] > maxAll) maxAll = src[u * plane + cell]
+            var best = -1
+            var bw = -1f
+            if (others > 0f) {
+                for (u in 0 until nUnits) {
+                    val v = src[u * plane + cell] * (if (isFav[u]) 1f else others)
+                    if (v > bw) {
+                        bw = v
+                        best = u
+                    }
+                }
+            } else {
+                for (f in fav) {
+                    val v = src[f * plane + cell]
+                    if (v > bw) {
+                        bw = v
+                        best = f
+                    }
+                }
+            }
+            if (best >= 0) named[best * plane + cell] = Math.max(src[best * plane + cell], maxAll)
+        }
+        for (u in 0 until nUnits) for (cell in 0 until plane) probs[(2 * u + side) * plane + cell] = named[u * plane + cell]
+    }
+
+    /** The detections of this frame: (allies, enemies), each with the raw scores of every unit on its tile. */
+    private fun decodeUnits(probs: FloatArray, channels: Int): Pair<List<CrScoredDet>, List<CrScoredDet>> {
         val rows = 32
         val cols = 18
         val plane = rows * cols
@@ -446,6 +501,7 @@ class CrVision(ctx: Context) {
                 }
             }
         }
+        val raw = probs.copyOf()
         // Our own units can only be from our deck: name them from it, once enough of the deck has been seen.
         if (seen.size >= 3) {
             val deckUnits = ArrayList<Int>()
@@ -458,30 +514,16 @@ class CrVision(ctx: Context) {
                     }
                 }
             }
-            if (deckUnits.isNotEmpty()) {
-                val named = FloatArray(nUnits * plane)
-                for (cell in 0 until plane) {
-                    var maxAll = 0f
-                    for (u in 0 until nUnits) {
-                        val v = probs[(2 * u) * plane + cell]
-                        if (v > maxAll) maxAll = v
-                    }
-                    var bestU = deckUnits[0]
-                    var bestV = -1f
-                    for (u in deckUnits) {
-                        val v = probs[(2 * u) * plane + cell]
-                        named[u * plane + cell] = v
-                        if (v > bestV) {
-                            bestV = v
-                            bestU = u
-                        }
-                    }
-                    named[bestU * plane + cell] = Math.max(probs[(2 * bestU) * plane + cell], maxAll)
-                }
-                for (u in 0 until nUnits) for (cell in 0 until plane) probs[(2 * u) * plane + cell] = named[u * plane + cell]
-            }
+            if (deckUnits.isNotEmpty()) nameSide(probs, nUnits, plane, 0, deckUnits.toIntArray(), 0f)
         }
-        val out = ArrayList<CrDet>()
+        // The opponent's units are named in favour of the cards of theirs seen so far.
+        val fav = opponent.favour()
+        val known = ArrayList<Int>()
+        for (u in 0 until nUnits) if (units[u].name in fav.first) known.add(u)
+        if (known.isNotEmpty()) nameSide(probs, nUnits, plane, 1, known.toIntArray(), fav.second)
+
+        val allies = ArrayList<CrScoredDet>()
+        val enemies = ArrayList<CrScoredDet>()
         for (c in 0 until nUnits * 2) {
             val base = c * plane
             for (r in 0 until rows) for (col in 0 until cols) {
@@ -504,9 +546,13 @@ class CrVision(ctx: Context) {
                         dr++
                     }
                 }
-                if (peak) out.add(CrDet(units[c / 2], c % 2 == 0, col, rows - 1 - r, p))
+                if (!peak) continue
+                val cell = r * cols + col
+                val scores = Array(2) { s -> FloatArray(nUnits) { u -> raw[(2 * u + s) * plane + cell] } }
+                val det = CrScoredDet(c / 2, col, rows - 1 - r, p, scores)
+                if (c % 2 == 0) allies.add(det) else enemies.add(det)
             }
         }
-        return out
+        return Pair(allies, enemies)
     }
 }
