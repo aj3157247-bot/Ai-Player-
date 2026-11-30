@@ -21,6 +21,12 @@ object CrDeckPlan {
     /** Owner's rule: no attack before double elixir. Set to false to also open pushes at full elixir. */
     const val ATTACK_ONLY_IN_DOUBLE = true
 
+    /**
+     * Elixir at which the "no attack before double elixir" rule is lifted. Standing at full elixir only wastes it
+     * (it cannot go above 10), so at this level the bot always starts something. Set to 11 to restore the strict rule.
+     */
+    private const val SINGLE_ELIXIR_ATTACK_AT = 10
+
     // ---- Tuning knobs: all the thresholds in one place, so they can be adjusted after real matches ----
     /** Opponent-hand risk (see pushRisk) up to which a push is always safe enough. */
     private const val RISK_SAFE = 2.4f
@@ -120,6 +126,30 @@ object CrDeckPlan {
         var seenOut = 0
         for (n in st.ownDeck) if (n !in deck) seenOut++
         return seenOut < 2 && (inDeck >= 3 || (inDeck >= 2 && outDeck == 0))
+    }
+
+    /**
+     * The hero Bowler card has its own art (golden headband and frame) that the card catalogue may not hold, so
+     * its hand slot reads as unknown ("?") and the bot would never play it. While the hand clearly shows this deck
+     * (3 or more known deck cards) and exactly one slot is unknown, that slot is the Bowler.
+     */
+    fun fillMissingBowler(st: CrState, data: CrData): CrState {
+        if (!st.inBattle || st.hand.size < 4) return st
+        val missing = (0..3).filter { st.hand[it] == null }
+        if (missing.size != 1) return st
+        if (!matches(st)) return st
+        if (st.hand.any { it?.name == "bowler" } || st.next?.name == "bowler") return st
+        val bowler = data.cards["bowler"] ?: return st
+        val i = missing[0]
+        val hand = st.hand.toMutableList()
+        hand[i] = bowler
+        val art = st.handArt.toMutableList()
+        while (art.size < 4) art.add("")
+        art[i] = "bowler"
+        return CrState(
+            st.inBattle, st.elixir, st.timeLeft, st.overtime, hand, art, st.next, st.ready, st.towers,
+            st.allies, st.enemies, st.opponentCards, st.ownDeck, st.tracks, st.handVisible
+        )
     }
 
     /** The double-elixir check used by the bot everywhere else (a minute left, or overtime). */
@@ -530,8 +560,8 @@ object CrDeckPlan {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
         // The owner's rule: before double elixir nothing is attacked; at full elixir only a defensive bank play.
-        if (ATTACK_ONLY_IN_DOUBLE && !dbl) {
-            lastWhy = "قبل از اکسیر دوبرابر: فقط دفاع"
+        if (ATTACK_ONLY_IN_DOUBLE && !dbl && st.elixir < SINGLE_ELIXIR_ATTACK_AT) {
+            lastWhy = "قبل از اکسیر دوبرابر: فقط دفاع (اکسیر ${st.elixir})"
             return bank(st, idx, underThreat)
         }
 
@@ -566,6 +596,7 @@ object CrDeckPlan {
             val punish = enemyElixir <= THEIR_ELIXIR_LOW
             val window = allIn || when {
                 // They are full: any answer can be played at once, so only a nearly harmless hand is worth pushing into.
+                st.elixir >= 10 && risk <= RISK_PUNISH -> true
                 enemyElixir >= THEIR_ELIXIR_FULL && risk > 1.5f -> false
                 risk <= RISK_SAFE -> true
                 lightning && risk <= RISK_WITH_LIGHTNING -> true
@@ -683,10 +714,26 @@ object CrDeckPlan {
      */
     private fun bank(st: CrState, idx: Map<String, Int>, underThreat: Boolean): CrPlay? {
         if (st.elixir < 10 || underThreat) return null
-        val hut = idx["goblin_hut"] ?: return null
-        if (st.opponentCards.any { it in fastCards || it in tanks }) return null
-        if (st.allies.any { it.unit.name == "goblin_hut" }) return null
-        return place(hut, 9, 10, "بانک اکسیر goblin_hut")
+        val hut = idx["goblin_hut"]
+        if (hut != null && st.allies.none { it.unit.name == "goblin_hut" } &&
+            st.opponentCards.none { it in fastCards || it in tanks }
+        ) {
+            val p = place(hut, 9, 10, "بانک اکسیر goblin_hut")
+            if (p != null) return p
+        }
+        // Full elixir and nothing to do: a support troop behind the king tower builds a counter-push instead of wasting elixir.
+        val oppAir = st.opponentCards.any { it in airCards }
+        val order = ArrayList<Int>()
+        (idx["mother_witch"] ?: idx["witch"])?.let { order.add(it) }
+        if (!oppAir) idx["baby_dragon"]?.let { order.add(it) }
+        idx["bowler"]?.let { order.add(it) }
+        for (i in order) {
+            val c = st.hand[i] ?: continue
+            if (st.allies.any { it.unit.name == c.name && it.ty <= 14 }) continue
+            val p = place(i, 9, 5, "بانک اکسیر " + c.name)
+            if (p != null) return p
+        }
+        return null
     }
 
     /** At full elixir in double elixir never stay idle: the most expensive troop goes behind the tower. */

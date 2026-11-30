@@ -68,7 +68,7 @@ object CrBot {
         }
         val vv = v ?: return null
         lastReadAt = now
-        val st = try { vv.read(frame) } catch (e: Throwable) {
+        val st0 = try { vv.read(frame) } catch (e: Throwable) {
             failures++
             if (failures >= 3) {
                 enabled = false
@@ -77,6 +77,7 @@ object CrBot {
             return null
         }
         failures = 0
+        val st = CrDeckPlan.fillMissingBowler(st0, vv.data)
         lastInBattle = st.inBattle
         if (!st.inBattle) {
             if (wasInBattle) { vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false }
