@@ -1,5 +1,8 @@
 package com.aiplayer.companion
 
+/** One card the opponent put down: which card, when, and where it first appeared. */
+class OppPlay(val card: String, val at: Long, val x: Int, val y: Int, val cost: Int)
+
 /**
  * Estimate of the opponent's elixir. It starts at 5, fills at the real rate of the game (single, double and triple
  * elixir) and is reduced by the cost of every card whose units we see them put down. It is how the bot knows
@@ -10,6 +13,8 @@ class CrElixirModel {
     private var lastAt = 0L
     private val counted = HashSet<Int>()
     private val lastCard = HashMap<String, Long>()
+    /** Every card of the opponent we saw played, in order (the input of the cycle counter). */
+    val plays = ArrayList<OppPlay>()
     private var unitCard: HashMap<String, CrCard?>? = null
 
     fun reset() {
@@ -17,6 +22,7 @@ class CrElixirModel {
         lastAt = 0L
         counted.clear()
         lastCard.clear()
+        plays.clear()
     }
 
     val estimate: Float get() = elixir.toFloat()
@@ -50,10 +56,11 @@ class CrElixirModel {
             if (t.ally || t.hits < 3) continue
             if (!counted.add(t.id)) continue
             val card = cardOfUnit(data, t.unit) ?: continue
-            if (card.anywhere) continue
             val last = lastCard[card.name] ?: 0L
             if (nowMs - last < 1500L) continue
             lastCard[card.name] = nowMs
+            plays.add(OppPlay(card.name, nowMs, t.startX.toInt(), t.startY.toInt(), card.cost))
+            if (card.anywhere) continue
             elixir = Math.max(0.0, elixir - card.cost)
         }
         return elixir.toFloat()

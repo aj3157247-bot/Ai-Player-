@@ -1,18 +1,29 @@
 package com.aiplayer.companion
 
 /**
- * A plan written for one deck: Electro Giant (evolves after 1 use), Bowler (hero), Baby Dragon (evolves after
- * 2 uses), Goblin Hut, Barbarian Barrel, Tornado, Lightning and Witch / Mother Witch (the 8th card).
+ * A plan written for one deck: Electro Giant, Bowler, Baby Dragon, Goblin Hut, Barbarian Barrel, Tornado,
+ * Lightning and Witch / Mother Witch (the 8th card).
  *
  * It is used only while the cards in hand belong to this deck (see [matches]); with any other deck the bot
- * keeps using the general brain. It reads the same state as the brain (enemy units, elixir, towers, the
- * opponent's cards seen so far) and answers three questions:
- *   1. defence: which card of THIS deck counters what is attacking, and where to put it;
- *   2. attack: start a push with Electro Giant behind the tower, then add support behind it and use the
- *      spells (Tornado, Lightning, Barrel) when the push meets defenders;
- *   3. elixir: keep a reserve when the opponent is known to own fast cards, punish when the opponent is low.
+ * keeps using the general brain. What it does:
+ *   1. Opponent: reads the opponent's deck (CrOpponent) and counts their cycle (CrOppCycle) to know which cards
+ *      they can play right now and how well those cards stop an Electro Giant push.
+ *   2. Defence: for every attack it scores each card of our hand against the units that really attack (the
+ *      simulated matchup of the brain, our deck's own rules, elixir trade, cards that must be kept) and puts the
+ *      winner on the tile that works for that card.
+ *   3. Attack: only in double elixir ([ATTACK_ONLY_IN_DOUBLE]). It starts an Electro Giant push when the
+ *      opponent's possible hand is weak against it, or when they are out of elixir, or when Lightning is ready to
+ *      clear the answer; otherwise it waits and defends.
+ *   4. Lightning: it hits only the 3 units with the most hit points in its circle, so the value of every spot is
+ *      worked out from exactly those three (towers included), never from everything inside the circle.
  */
 object CrDeckPlan {
+    /** Owner's rule: no attack before double elixir. Set to false to also open pushes at full elixir. */
+    const val ATTACK_ONLY_IN_DOUBLE = true
+
+    /** Lightning strikes this many targets, the ones with the highest hit points. */
+    private const val LIGHTNING_TARGETS = 3
+
     private val deck = setOf(
         "electro_giant", "bowler", "baby_dragon", "goblin_hut",
         "barbarian_barrel", "tornado", "lightning", "witch", "mother_witch"
@@ -29,10 +40,10 @@ object CrDeckPlan {
         "skeleton", "bat", "goblin", "spear_goblin", "minion", "barbarian", "ice_spirit",
         "fire_spirit", "electro_spirit", "heal_spirit", "zappy"
     )
-    private val ranged = setOf(
-        "archer", "musketeer", "wizard", "princess", "dart_goblin", "firecracker", "hunter", "magic_archer",
-        "electro_wizard", "ice_wizard", "witch", "night_witch", "mother_witch", "executioner", "bomber",
-        "flying_machine", "baby_dragon", "inferno_dragon", "electro_dragon", "archer_queen", "fisherman"
+    // Units that walk straight to a building and ignore our troops: a Goblin Hut pulls them.
+    private val buildingTargeters = setOf(
+        "hog", "hog_rider", "royal_hog", "ram_rider", "battle_ram", "giant", "golem", "royal_giant",
+        "electro_giant", "goblin_giant", "lava_hound", "balloon", "wall_breaker"
     )
     // Opponent cards (card names) that tell us what to keep an answer for.
     private val fastCards = setOf(
@@ -42,6 +53,22 @@ object CrDeckPlan {
     private val airCards = setOf(
         "balloon", "minions", "minion_horde", "lava_hound", "inferno_dragon", "electro_dragon", "baby_dragon",
         "phoenix", "bats", "mega_minion", "skeleton_dragons", "flying_machine", "minion"
+    )
+    // How hard an opponent card stops an Electro Giant push (0 = not at all, 3+ = stops it alone).
+    private val antiTank = mapOf(
+        "inferno_tower" to 3.2f, "inferno_dragon" to 3.0f, "pekka" to 3.0f, "sparky" to 2.6f,
+        "mega_knight" to 2.2f, "minipekka" to 2.2f, "mighty_miner" to 2.2f, "prince" to 2.0f,
+        "hunter" to 1.8f, "electro_wizard" to 1.6f, "golden_knight" to 1.5f, "skeleton_king" to 1.5f,
+        "monk" to 1.5f, "skeleton_army" to 1.3f, "dark_prince" to 1.2f, "valkyrie" to 1.2f,
+        "lumberjack" to 1.2f, "tesla" to 1.2f, "cannon" to 1.0f, "knight" to 1.0f, "rune_giant" to 1.0f,
+        "executioner" to 1.0f, "minion_horde" to 1.0f, "zappies" to 0.9f, "bandit" to 0.8f
+    )
+    // Units Lightning also stuns, which resets their charge: extra value when they are among the three hit.
+    private val resetTargets = setOf("inferno_tower", "inferno_dragon", "sparky", "electro_wizard", "electro_dragon")
+    private val rangedNames = setOf(
+        "archer", "musketeer", "wizard", "princess", "dart_goblin", "firecracker", "hunter", "magic_archer",
+        "electro_wizard", "ice_wizard", "witch", "night_witch", "mother_witch", "executioner", "bomber",
+        "flying_machine", "baby_dragon", "inferno_dragon", "electro_dragon", "archer_queen", "fisherman"
     )
 
     private val ownTowerTiles: Set<Int> = run {
@@ -56,6 +83,10 @@ object CrDeckPlan {
 
     private class Cluster(val cx: Int, val cy: Int, val value: Int, val count: Int)
 
+    private class LightningPick(val tx: Int, val ty: Int, val value: Float, val kills: Int, val hits: Int)
+
+    private class LTarget(val name: String, val hp: Float, val value: Float, val tower: Boolean, val x: Float, val y: Float)
+
     /** True while the hand shows this deck's cards (and not the cards of another deck). */
     fun matches(st: CrState): Boolean {
         var inDeck = 0
@@ -69,7 +100,10 @@ object CrDeckPlan {
         return seenOut < 2 && (inDeck >= 3 || (inDeck >= 2 && outDeck == 0))
     }
 
-    fun choose(st: CrState, enemyElixir: Float): CrPlay? {
+    /** The double-elixir check used by the bot everywhere else (a minute left, or overtime). */
+    fun isDouble(st: CrState): Boolean = st.overtime || st.timeLeft in 0..60
+
+    fun choose(st: CrState, enemyElixir: Float, brain: CrBrain? = null, plays: List<OppPlay> = emptyList()): CrPlay? {
         if (st.elixir < 0) return null
         val playable = ArrayList<Int>()
         for (i in 0..3) {
@@ -77,16 +111,33 @@ object CrDeckPlan {
             if (st.ready[i] && c.cost >= 0 && c.cost <= st.elixir && c.name in deck) playable.add(i)
         }
         if (playable.isEmpty()) return null
-        val dbl = st.overtime || st.timeLeft in 0..60
+        val dbl = isDouble(st)
+        val cycle = CrOppCycle.analyse(st.opponentCards, plays)
         val threats = st.enemies.filter { !it.unit.building && (it.ty <= 16 || (it.ty <= 22 && it.unit.name in fast)) }
         if (threats.isNotEmpty()) {
-            val d = defend(st, playable, threats)
+            val d = defend(st, playable, threats, brain, cycle)
             if (d != null) return d
             // Something serious is close but nothing good can be played yet: keep the elixir for the next card.
             val serious = threats.any { it.ty <= 14 && weight(it) >= 2 }
             if (serious && st.elixir < 9) return null
         }
-        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty())
+        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty(), brain, cycle)
+    }
+
+    /** One line about the opponent for the log: style of deck, how well their hand stops us, what they hold. */
+    fun opponentSummary(st: CrState, plays: List<OppPlay>): String {
+        val opp = st.opponentCards
+        if (opp.isEmpty()) return ""
+        val cycle = CrOppCycle.analyse(opp, plays)
+        val style = when {
+            opp.any { it == "x_bow" || it == "mortar" } -> "سیج"
+            opp.count { it in fastCards } >= 3 -> "سیکل/پل‌اسپم"
+            opp.any { it in tanks } -> "بیت‌داون"
+            opp.count { it in airCards } >= 2 -> "هوایی"
+            else -> "کنترل"
+        }
+        val hand = cycle.inHand.filter { it.value >= 0.6f }.keys.joinToString(",")
+        return "سبک حریف: $style | خطر دست حریف برای حمله: ${"%.1f".format(pushRisk(cycle))} | احتمالاً در دست: $hand"
     }
 
     // ------------------------------------------------------------------ helpers
@@ -148,9 +199,126 @@ object CrDeckPlan {
         return CrPlay(i, p[0], p[1], note)
     }
 
+    private fun handHas(st: CrState, name: String): Boolean {
+        for (c in st.hand) if (c != null && c.name == name) return true
+        return false
+    }
+
+    private fun lightningNear(st: CrState): Boolean = handHas(st, "lightning") || st.next?.name == "lightning"
+
+    /** How many cards in hand can shoot at air (Baby Dragon, Witch): the answers to air we must not waste. */
+    private fun airAnswersInHand(st: CrState): Int {
+        var n = 0
+        for (c in st.hand) {
+            if (c == null) continue
+            if (c.name == "baby_dragon" || c.name == "witch" || c.name == "mother_witch") n++
+        }
+        return n
+    }
+
+    // ------------------------------------------------------------------ opponent hand against our push
+
+    /**
+     * How well the opponent's possible hand stops an Electro Giant push: the two strongest answers they may hold,
+     * each weighted by the chance it is in their hand now. About 2 or less is safe, above 4 is a wall.
+     */
+    private fun pushRisk(cycle: CycleInfo): Float {
+        val ws = ArrayList<Float>()
+        for ((c, p) in cycle.inHand) ws.add((antiTank[c] ?: 0.4f) * p)
+        // Unseen cards (often spells and small cards) are taken as mildly useful.
+        if (cycle.unknownSlots > 0) ws.add(0.8f * cycle.unknownInHand)
+        ws.sortDescending()
+        var sum = 0f
+        for (i in 0 until Math.min(2, ws.size)) sum += ws[i]
+        return sum
+    }
+
+    // ------------------------------------------------------------------ Lightning (3 targets only)
+
+    /**
+     * The best place for Lightning among [enemies]. Lightning strikes only the three targets with the most hit
+     * points inside the circle, so for every candidate centre the targets are sorted by hit points, cut to three,
+     * and only those three are valued: a kill is worth the unit's elixir, a hit that does not kill is worth the
+     * damaged part, the princess/king tower is worth little (it takes a quarter of the damage), and stunning an
+     * Inferno or similar is a bonus. Cheap high-hit-point units that steal a slot lower the value, as they should.
+     */
+    private fun lightningPick(st: CrState, brain: CrBrain?, enemies: List<CrDet>, includeTowers: Boolean): LightningPick? {
+        val info = brain?.cardInfo("lightning")
+        val m = brain?.matchLevel(st) ?: 3.2f
+        val baseDmg = if (info != null && info.spellDmg > 0f) info.spellDmg else 413f
+        val dmg = baseDmg * m
+        val towerPct = (if (info != null && info.towerPct in 1f..100f) info.towerPct else 25f) / 100f
+        val radius = (if (info != null && info.spellR > 0f) info.spellR else 3.5f) - 0.4f   // margin for reading noise
+
+        val targets = ArrayList<LTarget>()
+        for (e in enemies) {
+            val stats = brain?.unitStats(e.unit.name)
+            val hp = (stats?.hp ?: 300f) * m
+            val value = brain?.unitValue(e.unit.name) ?: (weight(e) * 1.2f)
+            // Detected units sit 2 tiles higher than where they really stand (the same offset every spell uses).
+            targets.add(LTarget(e.unit.name, hp, value, false, e.tx + 0.5f, e.ty - 2 + 0.5f))
+        }
+        val fullTower = 1400f * m
+        val towerSpots = ArrayList<Triple<String, Float, Float>>()
+        if (includeTowers) {
+            towerSpots.add(Triple("left_enemy_princess", 3.5f, 25.5f))
+            towerSpots.add(Triple("right_enemy_princess", 14.5f, 25.5f))
+            for (t in towerSpots) {
+                val hp = st.towers[t.first] ?: -1f
+                val real = if (hp < 0f) fullTower else hp
+                if (hp == 0f) continue
+                val worth = 6f * (dmg * towerPct / fullTower).coerceAtMost(1f)
+                targets.add(LTarget(t.first, real, worth, true, t.second, t.third))
+            }
+        }
+        if (targets.isEmpty()) return null
+
+        var best: LightningPick? = null
+        for (centre in targets) {
+            val inside = targets.filter { Math.hypot((it.x - centre.x).toDouble(), (it.y - centre.y).toDouble()) <= radius }
+                .sortedByDescending { it.hp }
+                .take(LIGHTNING_TARGETS)
+            var value = 0f
+            var kills = 0
+            var hits = 0
+            for (t in inside) {
+                hits++
+                if (t.tower) {
+                    value += t.value
+                } else if (dmg >= t.hp * 0.95f) {
+                    value += t.value
+                    kills++
+                } else {
+                    value += t.value * (dmg / t.hp).coerceAtMost(1f) * 0.7f
+                }
+                if (t.name in resetTargets) value += 0.6f
+            }
+            val tx = Math.round(centre.x - 0.5f).coerceIn(0, 17)
+            val ty = Math.round(centre.y - 0.5f).coerceIn(0, 31)
+            val cur = best
+            if (cur == null || value > cur.value) best = LightningPick(tx, ty, value, kills, hits)
+        }
+        return best
+    }
+
     // ------------------------------------------------------------------ defence
 
-    private fun defend(st: CrState, playable: List<Int>, threats: List<CrDet>): CrPlay? {
+    /** Plain rule of thumb used only when the simulated matchup is not available. */
+    private fun fallbackMatchup(name: String, lane: List<CrDet>): Float {
+        val hasAir = lane.any { it.unit.air }
+        val hasGround = lane.any { !it.unit.air }
+        val swarmCount = lane.count { !it.unit.air && it.unit.name in swarm }
+        val hasTank = lane.any { it.unit.name in tanks }
+        return when (name) {
+            "bowler" -> if (hasGround) (if (swarmCount >= 3) 1.8f else 1.2f) else 0.1f
+            "baby_dragon" -> if (hasAir) 1.6f else if (swarmCount >= 3) 1.5f else 1.0f
+            "witch", "mother_witch" -> if (swarmCount >= 3 || hasAir) 1.5f else 1.0f
+            "goblin_hut" -> if (lane.any { it.unit.name in buildingTargeters }) 1.5f else if (hasTank) 1.2f else 0.6f
+            else -> 0.5f
+        }
+    }
+
+    private fun defend(st: CrState, playable: List<Int>, threats: List<CrDet>, brain: CrBrain?, cycle: CycleInfo): CrPlay? {
         var left = 0
         var right = 0
         for (t in threats) {
@@ -168,22 +336,24 @@ object CrDeckPlan {
         val urgent = target.ty <= 14 || lane.any { it.unit.name in fast }
         if (!urgent && st.elixir < 9) return null
 
+        val m = brain?.matchLevel(st) ?: 3.2f
         val hasAir = lane.any { it.unit.air }
         val hasGround = lane.any { !it.unit.air }
-        val airOnly = hasAir && !hasGround
         val airCount = lane.count { it.unit.air }
         val swarmUnits = lane.filter { !it.unit.air && it.unit.name in swarm }
         val groundSwarm = swarmUnits.size
         val hasTank = lane.any { it.unit.name in tanks }
         val swarmClump = bestCluster(swarmUnits, 2.0f) { 1 }
-        val anyClump = bestCluster(lane, 2.5f) { 1 }
         val bigGroup = bestCluster(lane, 3.5f) { weight(it) }
-        val heavy = bestCluster(lane.filter { weight(it) >= 3 }, 3.5f) { 1 }
-        val clumpCount = anyClump?.count ?: 0
+        var threatElixir = 0f
+        for (t in lane) threatElixir += brain?.unitValue(t.unit.name) ?: (weight(t) * 1.2f)
+        // Do not spend our only answers to air on a ground attack when the opponent is known to have air cards.
+        val oppHasAir = st.opponentCards.any { it in airCards }
+        val keepAir = oppHasAir && !hasAir && airAnswersInHand(st) <= 1
 
         val sideX = if (leftLane) 5 else 12
         var best: CrPlay? = null
-        var bestScore = 3.99f
+        var bestScore = 3.9f
         for (i in playable) {
             val c = st.hand[i] ?: continue
             val ev = st.handArt.getOrNull(i)?.endsWith("_ev1") == true
@@ -192,32 +362,39 @@ object CrDeckPlan {
             var ty = (target.ty - 4).coerceIn(7, 12)
             var spell = false
             when (c.name) {
-                "bowler" -> if (hasGround) {
-                    score = 7f
-                    if (groundSwarm >= 3 || clumpCount >= 3) score += 2f
-                    if (groundFast) score += 2f
-                    if (hasAir) score -= 1f
-                }
-                "baby_dragon" -> {
-                    score = 6f
-                    if (hasAir) score += 3f
-                    if (groundSwarm >= 3) score += 2f
-                    if (hasTank && !hasAir) score -= 1f
-                    if (ev) score += 1.5f
-                }
-                "witch", "mother_witch" -> {
-                    score = 6f
-                    if (groundSwarm >= 3 || airCount >= 3) score += 2f
-                    if (hasAir) score += 1f
-                    if (groundFast) score -= 1f
-                }
-                "goblin_hut" -> {
-                    score = 5f
-                    if (groundFast) score += 3f
-                    if (hasTank) score += 2f
-                    if (airOnly) score = 2f
-                    tx = if (leftLane) 8 else 9
-                    ty = (target.ty - 3).coerceIn(8, 12)
+                "bowler", "baby_dragon", "witch", "mother_witch", "goblin_hut" -> {
+                    val mu = brain?.matchup(c.name, lane, m) ?: fallbackMatchup(c.name, lane)
+                    if (mu >= 0.45f) {
+                        score = 6f * Math.min(mu, 2.5f)
+                        // Do not pay far more than the attack is worth.
+                        score -= Math.max(0f, c.cost - (threatElixir + 1.5f)) * 0.8f
+                        if (ev) score += 1.2f
+                        if (keepAir && (c.name == "baby_dragon" || c.name == "witch" || c.name == "mother_witch")) score -= 2.5f
+                    }
+                    when (c.name) {
+                        "bowler" -> {
+                            if (!hasGround) score = -100f
+                            if (groundSwarm >= 3) score += 1.5f
+                            if (groundFast) score += 1f
+                            ty = (target.ty - 5).coerceIn(7, 10)
+                        }
+                        "baby_dragon" -> {
+                            if (hasAir) score += 1.5f
+                            if (groundSwarm >= 3) score += 1f
+                            ty = (target.ty - 5).coerceIn(7, 10)
+                        }
+                        "witch", "mother_witch" -> {
+                            if (groundSwarm >= 3 || airCount >= 3) score += 1f
+                            if (groundFast) score -= 1f
+                            ty = (target.ty - 6).coerceIn(6, 9)
+                        }
+                        else -> {   // goblin_hut: the middle of our half, pulls hogs, rams and giants away from the tower
+                            if (lane.any { it.unit.name in buildingTargeters && !it.unit.air }) score += 3f
+                            if (!hasGround) score = -100f
+                            tx = if (leftLane) 8 else 9
+                            ty = (target.ty - 4).coerceIn(9, 12)
+                        }
+                    }
                 }
                 "barbarian_barrel" -> if (swarmClump != null && swarmClump.count >= 2) {
                     score = 5f + swarmClump.count
@@ -225,17 +402,22 @@ object CrDeckPlan {
                     tx = swarmClump.cx
                     ty = swarmClump.cy - 2
                 }
-                "tornado" -> if (bigGroup != null && bigGroup.count >= 4 && bigGroup.value >= 6) {
-                    score = 4.5f
+                "tornado" -> if (bigGroup != null && bigGroup.count >= 3 && bigGroup.value >= 6) {
+                    score = 4.5f + 0.4f * (bigGroup.count - 3)
+                    // With a Bowler or Baby Dragon already on the field the pulled units die faster.
+                    if (st.allies.any { (it.unit.name == "bowler" || it.unit.name == "baby_dragon") && it.ty <= 14 }) score += 2f
                     spell = true
                     tx = bigGroup.cx
                     ty = bigGroup.cy - 2
                 }
-                "lightning" -> if (heavy != null && heavy.count >= 2) {
-                    score = 7f
-                    spell = true
-                    tx = heavy.cx
-                    ty = heavy.cy - 2
+                "lightning" -> {
+                    val pick = lightningPick(st, brain, threats, false)
+                    if (pick != null && pick.value >= 5.5f && pick.hits >= 2) {
+                        score = 6f + 0.6f * pick.value
+                        spell = true
+                        tx = pick.tx
+                        ty = pick.ty
+                    }
                 }
                 else -> {}   // Electro Giant is never used to defend
             }
@@ -252,31 +434,41 @@ object CrDeckPlan {
 
     // ------------------------------------------------------------------ attack
 
-    /** True: attack the left lane. Prefers the weaker tower, then the lane with fewer enemy defenders. */
+    /**
+     * True: attack the left lane. Prefers the lane where the opponent has fewer defenders (counting the answers
+     * they just put down), then the weaker tower.
+     */
     private fun attackLeft(st: CrState): Boolean {
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         if (lh == 0f && rh != 0f) return true
         if (rh == 0f && lh != 0f) return false
-        if (lh > 0f && rh > 0f && lh != rh) return lh < rh
-        var l = 0
-        var r = 0
+        var l = 0f
+        var r = 0f
         for (e in st.enemies) {
             if (e.ty < 16) continue
-            if (e.tx < 9) l += weight(e) else r += weight(e)
+            val w = weight(e) + (antiTank[e.unit.name] ?: 0f) * 2f
+            if (e.tx < 9) l += w else r += w
         }
-        if (l != r) return l < r
+        if (Math.abs(l - r) >= 1f) return l < r
+        if (lh > 0f && rh > 0f && lh != rh) return lh < rh
         lastLeft = !lastLeft
         return lastLeft
     }
 
-    private fun attack(st: CrState, playable: List<Int>, enemyElixir: Float, dbl: Boolean, underThreat: Boolean): CrPlay? {
+    private fun attack(
+        st: CrState, playable: List<Int>, enemyElixir: Float, dbl: Boolean, underThreat: Boolean,
+        brain: CrBrain?, cycle: CycleInfo
+    ): CrPlay? {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
+        // The owner's rule: before double elixir nothing is attacked; at full elixir only a defensive bank play.
+        if (ATTACK_ONLY_IN_DOUBLE && !dbl) return bank(st, idx, underThreat)
+
         val witchIdx = idx["mother_witch"] ?: idx["witch"]
-        val opp = st.opponentCards
-        val oppFast = opp.any { it in fastCards }
-        val oppAir = opp.any { it in airCards }
+        val oppAir = st.opponentCards.any { it in airCards }
+        val risk = pushRisk(cycle)
+        val fastChance = cycle.chanceAny(fastCards)
 
         var front: CrDet? = null
         for (a in st.allies) {
@@ -288,21 +480,33 @@ object CrDeckPlan {
         val f = front
 
         if (f == null) {
-            // No push yet: start one behind the tower. Keep a reserve when the opponent owns fast cards.
+            // No push yet. Open one only at a good moment: their possible hand is weak against Electro Giant, or
+            // they have just spent their elixir, or Lightning is ready to clear their answer, or we would waste elixir.
+            val lightning = lightningNear(st)
+            val punish = enemyElixir <= 4.0f
+            val window = when {
+                risk <= 2.4f -> true
+                lightning && risk <= 5.0f -> true
+                punish && risk <= 4.0f -> true
+                st.elixir >= 10 && risk <= 4.0f -> true
+                else -> false
+            }
+            if (!window) return bank(st, idx, underThreat)
             val left = attackLeft(st)
             val laneX = if (left) 3 else 14
-            val reserve = if (!dbl && oppFast && enemyElixir > 4f) 3 else 0
+            // Keep some elixir back for the defence when they probably hold a fast card and are full.
+            val reserve = if (fastChance >= 0.6f && enemyElixir > 4.5f) 2 else 0
             val eg = idx["electro_giant"]
             if (eg != null && st.elixir >= 7 + reserve && (!underThreat || st.elixir >= 9)) {
                 val p = place(eg, laneX, 3, "حمله electro_giant")
                 if (p != null) return p
             }
             val bw = idx["bowler"]
-            if (bw != null && st.elixir >= 8 + reserve && (!underThreat || st.elixir >= 9)) {
+            if (bw != null && eg == null && st.elixir >= 8 + reserve && (!underThreat || st.elixir >= 9)) {
                 val p = place(bw, laneX, 4, "حمله bowler")
                 if (p != null) return p
             }
-            if (st.elixir >= 9) {
+            if (st.elixir >= 10) {
                 val bd = idx["baby_dragon"]
                 if (bd != null && (!oppAir || st.elixir >= 10)) {
                     val p = place(bd, laneX, 5, "حمله baby_dragon")
@@ -312,31 +516,26 @@ object CrDeckPlan {
                     val p = place(witchIdx, laneX, 5, "حمله " + st.hand[witchIdx]!!.name)
                     if (p != null) return p
                 }
-                val hut = idx["goblin_hut"]
-                if (hut != null) {
-                    val p = place(hut, if (left) 4 else 13, 12, "حمله goblin_hut")
-                    if (p != null) return p
-                }
             }
-            return overflow(st, idx, left)
+            return bank(st, idx, underThreat)
         }
 
         // A push is under way (Electro Giant or Bowler in front).
         val fl = f.tx < 9
         val defenders = st.enemies.filter { it.ty >= 15 }
-        if (f.ty >= 15 && defenders.isNotEmpty()) {
-            val near = defenders.filter { dist(it.tx, it.ty, f.tx, f.ty) <= 9f }
-            val lightning = idx["lightning"]
-            if (lightning != null && st.elixir >= 6) {
-                val cl = bestCluster(near, 3.5f) { if (it.unit.building || it.unit.name in ranged) 3 else 1 }
-                if (cl != null && cl.value >= 5) {
-                    return CrPlay(lightning, cl.cx.coerceIn(0, 17), (cl.cy - 2).coerceIn(0, 31), "حمله lightning x" + cl.value)
+        val near = defenders.filter { dist(it.tx, it.ty, f.tx, f.ty) <= 9f }
+        if (f.ty >= 12 && near.isNotEmpty()) {
+            val lightningIdx = idx["lightning"]
+            if (lightningIdx != null && st.elixir >= 6) {
+                val pick = lightningPick(st, brain, near, f.ty >= 15)
+                if (pick != null && pick.value >= 5.0f) {
+                    return CrPlay(lightningIdx, pick.tx, pick.ty, "حمله lightning (" + pick.hits + " هدف)")
                 }
             }
             val tornado = idx["tornado"]
-            if (tornado != null) {
-                val cl = bestCluster(near.filter { !it.unit.building }, 4.0f) { 1 }
-                if (cl != null && cl.count >= 2) {
+            if (tornado != null && f.ty >= 14) {
+                val cl = bestCluster(near.filter { !it.unit.building }, 4.5f) { weight(it) }
+                if (cl != null && (cl.count >= 2 || cl.value >= 4)) {
                     return CrPlay(tornado, cl.cx.coerceIn(0, 17), (cl.cy - 2).coerceIn(0, 31), "حمله tornado x" + cl.count)
                 }
             }
@@ -365,6 +564,9 @@ object CrDeckPlan {
                 if (f.unit.name != "bowler") idx["bowler"]?.let { order.add(it) }
                 if (!oppAir || st.elixir >= 9) idx["baby_dragon"]?.let { order.add(it) }
                 for (i in order) {
+                    // Keep 6 elixir for Lightning when it is in hand and their answers are already on the field.
+                    val cost = st.hand[i]?.cost ?: 0
+                    if (handHas(st, "lightning") && near.isNotEmpty() && st.elixir - cost < 6) continue
                     val p = place(i, sx, sy, "پشتیبان " + st.hand[i]!!.name)
                     if (p != null) return p
                 }
@@ -373,7 +575,18 @@ object CrDeckPlan {
         return overflow(st, idx, fl)
     }
 
-    /** At full elixir never stay idle: the most expensive troop goes behind the tower, else a Barrel on the tower. */
+    /**
+     * Full elixir with nothing to do: a Goblin Hut in the middle of our half (it defends and bothers), never a push
+     * before double elixir. Does nothing otherwise, so elixir is saved for the defence.
+     */
+    private fun bank(st: CrState, idx: Map<String, Int>, underThreat: Boolean): CrPlay? {
+        if (st.elixir < 10 || underThreat) return null
+        val hut = idx["goblin_hut"] ?: return null
+        if (st.allies.any { it.unit.name == "goblin_hut" }) return null
+        return place(hut, 9, 10, "بانک اکسیر goblin_hut")
+    }
+
+    /** At full elixir in double elixir never stay idle: the most expensive troop goes behind the tower. */
     private fun overflow(st: CrState, idx: Map<String, Int>, left: Boolean): CrPlay? {
         if (st.elixir < 10) return null
         val laneX = if (left) 3 else 14
@@ -381,14 +594,13 @@ object CrDeckPlan {
         for ((_, i) in idx) {
             val c = st.hand[i] ?: continue
             if (c.anywhere) continue
+            if (c.name == "electro_giant" && st.allies.any { it.unit.name == "electro_giant" }) continue
             if (pick < 0 || c.cost > (st.hand[pick]?.cost ?: -1)) pick = i
         }
         if (pick >= 0) {
             val p = place(pick, laneX, 5, "حمله " + st.hand[pick]!!.name)
             if (p != null) return p
         }
-        val barrel = idx["barbarian_barrel"]
-        if (barrel != null) return CrPlay(barrel, laneX, 24, "حمله barbarian_barrel")
         return null
     }
 }

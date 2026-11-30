@@ -8,6 +8,9 @@ object CrBot {
     private var vision: CrVision? = null
     private var policy: CrPolicy? = null
     private var brain: CrBrain? = null
+    // The tactical brain's data (unit stats, matchups) is also read by the deck plan; loaded once.
+    private var deckBrain: CrBrain? = null
+    private var deckBrainTried = false
     private var failures = 0
     private var lastReadAt = 0L
     private var lastInBattle = false
@@ -91,7 +94,14 @@ object CrBot {
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
         val unk = if (vv.unknownNote.isEmpty()) "" else " | ناشناس: " + vv.unknownNote
         val deckMode = CrDeckPlan.matches(st)
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک" else "")
+        if (deckMode && !deckBrainTried) {
+            deckBrainTried = true
+            deckBrain = try { CrBrain(ctx) } catch (e: Throwable) {
+                AdviceLog.error("بارگذاری داده‌های مغز برای برنامهٔ دک ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+                null
+            }
+        }
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else "")
         val sig = st.handArt.joinToString(",")
         // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
@@ -109,7 +119,7 @@ object CrBot {
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
         val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
-        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir) } catch (e: Throwable) { null } } else null
+        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList()) } catch (e: Throwable) { null } } else null
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)

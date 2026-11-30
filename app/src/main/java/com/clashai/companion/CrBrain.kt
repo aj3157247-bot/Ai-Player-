@@ -59,7 +59,7 @@ class CrBrain(ctx: Context) {
             val cost = o.getInt("cost")
             cards[k] = SimCard(
                 cost, o.getString("type"), list,
-                spo?.getDouble("dmg")?.toFloat() ?: 0f, spo?.getDouble("r")?.toFloat() ?: 0f, spo?.getDouble("tower")?.toFloat() ?: 100f
+                spo?.optDouble("dmg", 0.0)?.toFloat() ?: 0f, spo?.optDouble("r", 0.0)?.toFloat() ?: 0f, spo?.optDouble("tower", 100.0)?.toFloat() ?: 100f
             )
             if (total > 0) for (s in list) {
                 val v = cost.toFloat() / total
@@ -68,6 +68,18 @@ class CrBrain(ctx: Context) {
             }
         }
     }
+
+    // ---- Read-only access for the deck plan ----
+
+    fun unitStats(name: String): SimStats? = units[name]
+
+    /** Elixir worth of one unit of this kind (card cost / number of units it brings). */
+    fun unitValue(name: String): Float = valueOf(name)
+
+    fun cardInfo(name: String): SimCard? = cards[name]
+
+    /** The match level estimated from the tower readings (used to scale unit hit points and spell damage). */
+    fun matchLevel(st: CrState): Float = levelOf(st)
 
     // ---- The simulated world ----
 
