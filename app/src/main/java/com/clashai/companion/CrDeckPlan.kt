@@ -62,7 +62,7 @@ object CrDeckPlan {
     )
     private val fast = setOf(
         "hog", "hog_rider", "royal_hog", "ram_rider", "battle_ram", "wall_breaker", "miner",
-        "goblin_drill", "skeleton_barrel", "balloon", "bandit", "boss_bandit", "prince", "dark_prince"
+        "goblin_drill", "skeleton_barrel", "balloon", "bandit", "boss_bandit", "prince", "dark_prince", "golden_knight"
     )
     private val swarm = setOf(
         "skeleton", "bat", "goblin", "spear_goblin", "minion", "barbarian", "ice_spirit",
@@ -76,7 +76,7 @@ object CrDeckPlan {
     // Opponent cards (card names) that tell us what to keep an answer for.
     private val fastCards = setOf(
         "hog_rider", "balloon", "ram_rider", "battle_ram", "royal_hogs", "miner", "goblin_drill",
-        "skeleton_barrel", "wall_breakers", "goblin_barrel", "bandit", "prince", "dark_prince"
+        "skeleton_barrel", "wall_breakers", "goblin_barrel", "bandit", "prince", "dark_prince", "golden_knight"
     )
     private val airCards = setOf(
         "balloon", "minions", "minion_horde", "lava_hound", "inferno_dragon", "electro_dragon", "baby_dragon",
@@ -420,7 +420,7 @@ object CrDeckPlan {
         for (t in lane) value += weight(t)
         if (!(value >= 2 || target.ty <= 13)) return null
         val groundFast = lane.any { !it.unit.air && it.unit.name in fast }
-        val urgent = target.ty <= 14 || lane.any { it.unit.name in fast }
+        val urgent = target.ty <= 15 || lane.any { it.unit.name in fast }
         if (!urgent && st.elixir < 9) return null
 
         val m = brain?.matchLevel(st) ?: 3.2f
@@ -622,6 +622,12 @@ object CrDeckPlan {
         }
         val f = front
 
+        // No blind pushes: before we have seen what the opponent plays, an Electro Giant goes into an unknown hand.
+        // We start only after they showed two cards, or just spent their elixir, or once the match is well on.
+        val scoutedOpp = cycle.knownCount >= 2 || plays.size >= 2
+        val oppSpent = enemyElixir <= THEIR_ELIXIR_LOW
+        val lateGame = dbl || st.timeLeft in 0..120
+
         if (f == null) {
             // A Baby Dragon / Witch that survived a defence: Electro Giant right behind it is a free counter-push.
             val survivor = st.allies.filter {
@@ -629,7 +635,7 @@ object CrDeckPlan {
                 (n == "baby_dragon" || n == "witch" || n == "mother_witch") && it.ty in 2..14
             }.maxByOrNull { it.ty }
             val egCounter = idx["electro_giant"]
-            if (survivor != null && egCounter != null && st.elixir >= 7 && !underThreat && (risk <= RISK_PUNISH || allIn)) {
+            if (survivor != null && egCounter != null && st.elixir >= 7 && !underThreat && (risk <= RISK_PUNISH || allIn) && (scoutedOpp || oppSpent || lateGame)) {
                 val p = place(egCounter, survivor.tx.coerceIn(1, 16), (survivor.ty - 3).coerceIn(2, 12), "ضدحمله electro_giant")
                 if (p != null) return p
             }
@@ -639,6 +645,7 @@ object CrDeckPlan {
             val lightning = lightningNear(st) || playsUntilInHand(st, ownPlays, "lightning") <= 2
             val punish = enemyElixir <= THEIR_ELIXIR_LOW
             val window = allIn || when {
+                !scoutedOpp && !oppSpent && !lateGame -> false
                 // They are full: any answer can be played at once, so only a nearly harmless hand is worth pushing into.
                 st.elixir >= 10 && risk <= RISK_PUNISH -> true
                 enemyElixir >= THEIR_ELIXIR_FULL && risk > 1.5f -> false

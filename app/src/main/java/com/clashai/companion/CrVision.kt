@@ -160,8 +160,12 @@ class CrVision(ctx: Context) {
     private val unseenSince = HashMap<String, Long>()
     private var lastTimer = -1
     private var lastOvertime = false
+    /** The bot sets this after it plays a card: until then a slot keeps its old name only if it still looks like it. */
+    @Volatile var holdBlockedUntil = 0L
+    private val stickyStart = LongArray(5)
 
     fun reset() {
+        stickyStart.fill(0L)
         lastCards = arrayOfNulls(5)
         seen.clear()
         hp.clear()
@@ -490,6 +494,25 @@ class CrVision(ctx: Context) {
                 used.add(c.key)
                 if (c.sim >= 0.7f) seen.add(c.key)
             }
+        }
+        // A card that was read confidently a moment ago and is still the closest match (even a weak one, e.g. in a
+        // blurred or sliding frame) keeps its name for up to 2.5 s, unless we have just played from the hand.
+        val nowMs = System.currentTimeMillis()
+        for (pos in 1 until 5) {
+            if (out[pos] != null) {
+                stickyStart[pos] = 0L
+                continue
+            }
+            if (nowMs < holdBlockedUntil) continue
+            val lastKey = lastCards[pos] ?: continue
+            if (lastKey in used) continue
+            val mine = cands.firstOrNull { it.pos == pos && it.key == lastKey } ?: continue
+            val top = cands.firstOrNull { it.pos == pos } ?: continue
+            if (mine.sim < 0.36f || mine.sim < top.sim - 0.05f) continue
+            if (stickyStart[pos] == 0L) stickyStart[pos] = nowMs
+            if (nowMs - stickyStart[pos] > 2500L) continue
+            out[pos] = mine.art
+            used.add(lastKey)
         }
         val unk = StringBuilder()
         for (pos in 1 until 5) {

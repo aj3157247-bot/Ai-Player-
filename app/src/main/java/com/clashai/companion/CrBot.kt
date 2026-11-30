@@ -152,6 +152,7 @@ object CrBot {
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         noPlayUntil = now + 900L
         inFlightUntil = now + 600L
+        vv.holdBlockedUntil = now + 1800L
         AdviceLog.info("$head | انتخاب ${chosenCard.name} | ${play.note} | ${b?.lastExplain ?: ""} | ارسال یک‌جای لمس کارت و زمین")
         return GameAction.Play(card[0], card[1], tile[0], tile[1], "${chosenCard.name} ← ${play.note}")
     }
