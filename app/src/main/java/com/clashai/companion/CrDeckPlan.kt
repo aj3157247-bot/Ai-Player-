@@ -124,7 +124,7 @@ object CrDeckPlan {
             val serious = threats.any { it.ty <= 14 && weight(it) >= 2 }
             if (serious && st.elixir < 9) return null
         }
-        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty(), brain, cycle, ownPlays)
+        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty(), brain, cycle, ownPlays, plays)
     }
 
     /** One line about the opponent for the log: style of deck, how well their hand stops us, what they hold. */
@@ -386,8 +386,11 @@ object CrDeckPlan {
         val keepAir = oppHasAir && !hasAir && airAnswersInHand(st) <= 1
 
         val sideX = if (leftLane) 5 else 12
+        // Our tower in this lane is nearly gone: accept a weaker answer and ignore the price.
+        val towerHp = st.towers[if (leftLane) "left_ally_princess" else "right_ally_princess"] ?: -1f
+        val panic = towerHp > 0f && towerHp <= 420f * m
         var best: CrPlay? = null
-        var bestScore = 3.9f
+        var bestScore = if (panic) 2.5f else 3.9f
         for (i in playable) {
             val c = st.hand[i] ?: continue
             val ev = st.handArt.getOrNull(i)?.endsWith("_ev1") == true
@@ -401,7 +404,7 @@ object CrDeckPlan {
                     if (mu >= 0.45f) {
                         score = 6f * Math.min(mu, 2.5f)
                         // Do not pay far more than the attack is worth.
-                        score -= Math.max(0f, c.cost - (threatElixir + 1.5f)) * 0.8f
+                        if (!panic) score -= Math.max(0f, c.cost - (threatElixir + 1.5f)) * 0.8f
                         if (ev) score += 1.2f
                         if (keepAir && (c.name == "baby_dragon" || c.name == "witch" || c.name == "mother_witch")) score -= 2.5f
                     }
@@ -472,7 +475,7 @@ object CrDeckPlan {
      * True: attack the left lane. Prefers the lane where the opponent has fewer defenders (counting the answers
      * they just put down), then the weaker tower.
      */
-    private fun attackLeft(st: CrState): Boolean {
+    private fun attackLeft(st: CrState, plays: List<OppPlay>): Boolean {
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         if (lh == 0f && rh != 0f) return true
@@ -484,6 +487,13 @@ object CrDeckPlan {
             val w = weight(e) + (antiTank[e.unit.name] ?: 0f) * 2f
             if (e.tx < 9) l += w else r += w
         }
+        // Cards they put down in the last seconds are still busy in that lane: push the other one.
+        val now = System.currentTimeMillis()
+        for (p in plays) {
+            if (now - p.at > 12000L) continue
+            val w = 1f + (antiTank[p.card] ?: 0.4f) + p.cost * 0.15f
+            if (p.x < 9) l += w else r += w
+        }
         if (Math.abs(l - r) >= 1f) return l < r
         if (lh > 0f && rh > 0f && lh != rh) return lh < rh
         lastLeft = !lastLeft
@@ -492,7 +502,7 @@ object CrDeckPlan {
 
     private fun attack(
         st: CrState, playable: List<Int>, enemyElixir: Float, dbl: Boolean, underThreat: Boolean,
-        brain: CrBrain?, cycle: CycleInfo, ownPlays: List<String>
+        brain: CrBrain?, cycle: CycleInfo, ownPlays: List<String>, plays: List<OppPlay>
     ): CrPlay? {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
@@ -534,8 +544,16 @@ object CrDeckPlan {
                 st.elixir >= 10 && risk <= 4.0f -> true
                 else -> false
             }
+            val lightningIdx = idx["lightning"]
+            if (lightningIdx != null && st.elixir >= 6 && !underThreat) {
+                val siege = st.enemies.any { it.unit.building && (it.unit.name == "x_bow" || it.unit.name == "mortar") }
+                val pick = lightningPick(st, brain, st.enemies, true)
+                if (pick != null && pick.value >= (if (siege) 3.5f else 7.5f) && (siege || pick.kills >= 2)) {
+                    return CrPlay(lightningIdx, pick.tx, pick.ty, "lightning سودمند (" + pick.hits + " هدف)")
+                }
+            }
             if (!window) return bank(st, idx, underThreat)
-            val left = attackLeft(st)
+            val left = attackLeft(st, plays)
             val laneX = if (left) 3 else 14
             // Keep some elixir back for the defence when they probably hold a fast card and are full.
             val reserve = if (!allIn && fastChance >= 0.6f && enemyElixir > 4.5f) 2 else 0
@@ -633,6 +651,7 @@ object CrDeckPlan {
     private fun bank(st: CrState, idx: Map<String, Int>, underThreat: Boolean): CrPlay? {
         if (st.elixir < 10 || underThreat) return null
         val hut = idx["goblin_hut"] ?: return null
+        if (st.opponentCards.any { it in fastCards || it in tanks }) return null
         if (st.allies.any { it.unit.name == "goblin_hut" }) return null
         return place(hut, 9, 10, "بانک اکسیر goblin_hut")
     }
