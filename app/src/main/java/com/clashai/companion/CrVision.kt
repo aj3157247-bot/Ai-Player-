@@ -98,6 +98,10 @@ object CrGeo {
 
 class CrVision(ctx: Context) {
     val data = CrData(ctx)
+
+    /** The hand slots that could not be named, with the three closest cards (for the status line). */
+    @Volatile var unknownNote: String = ""
+        private set
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val cardModel = load(ctx, "card_embedder")
     private val elixirModel = load(ctx, "elixir_digits")
@@ -482,6 +486,16 @@ class CrVision(ctx: Context) {
                 if (c.sim >= 0.7f) seen.add(c.key)
             }
         }
+        val unk = StringBuilder()
+        for (pos in 1 until 5) {
+            if (out[pos] != null) continue
+            val top = cands.filter { it.pos == pos }.take(3)
+            if (top.isEmpty() || top[0].key == "blank") continue
+            if (unk.isNotEmpty()) unk.append(" / ")
+            unk.append("خانه ").append(pos).append(": ")
+            unk.append(top.joinToString(",") { it.key + " " + "%.2f".format(it.sim) })
+        }
+        unknownNote = unk.toString()
         val nl = arrayOfNulls<String>(5)
         for (i in 0 until 5) nl[i] = out[i]?.removeSuffix("_ev1")
         lastCards = nl

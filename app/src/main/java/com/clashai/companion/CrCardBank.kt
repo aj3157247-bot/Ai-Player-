@@ -61,7 +61,7 @@ object CrCardBank {
                 skipped++
                 continue
             }
-            val art = if (o.getBoolean("evolution")) "${key}_ev1" else key
+            val art = key   // the catalogue picture is always the base card, never the evolved art
             val bytes = download(o.getString("image_url"))
             if (bytes == null) {
                 failed++

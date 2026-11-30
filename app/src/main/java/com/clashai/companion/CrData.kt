@@ -58,7 +58,7 @@ class CrData(ctx: Context) {
             if (p.size == 3) runCatching {
                 val v = p[2].split(",").map { it.toFloat() }.toFloatArray()
                 if (v.size == dim) {
-                    artNames.add(p[1])
+                    artNames.add(p[1].removeSuffix("_ev1"))   // older files wrongly stored base art as _ev1
                     artVectors.add(v)
                 }
             }

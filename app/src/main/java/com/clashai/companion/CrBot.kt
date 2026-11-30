@@ -89,7 +89,9 @@ object CrBot {
         }
         val own = if (st.ownDeck.isEmpty()) "" else " | دک خودی: " + st.ownDeck.take(8).joinToString(",")
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp"
+        val unk = if (vv.unknownNote.isEmpty()) "" else " | ناشناس: " + vv.unknownNote
+        val deckMode = CrDeckPlan.matches(st)
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک" else "")
         val sig = st.handArt.joinToString(",")
         // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
@@ -106,11 +108,12 @@ object CrBot {
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
-        val brainPlay = try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
+        val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
+        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir) } catch (e: Throwable) { null } } else null
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
-        val play = brainPlay ?: (if (learnedOk) learned else null) ?: policy?.choose(st, enemyElixir, b == null)
+        val play = if (deckMode) deckPlay else (brainPlay ?: (if (learnedOk) learned else null) ?: policy?.choose(st, enemyElixir, b == null))
         if (play == null) {
             AdviceLog.info("$head | صبر")
             return GameAction.Wait
