@@ -127,7 +127,7 @@ object CrBot {
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
         val play = if (deckMode) deckPlay else (brainPlay ?: (if (learnedOk) learned else null) ?: policy?.choose(st, enemyElixir, b == null))
         if (play == null) {
-            AdviceLog.info("$head | صبر")
+            AdviceLog.info("$head | صبر" + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait
         }
         if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) {

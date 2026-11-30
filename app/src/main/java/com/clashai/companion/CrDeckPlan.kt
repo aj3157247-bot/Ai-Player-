@@ -21,6 +21,28 @@ object CrDeckPlan {
     /** Owner's rule: no attack before double elixir. Set to false to also open pushes at full elixir. */
     const val ATTACK_ONLY_IN_DOUBLE = true
 
+    // ---- Tuning knobs: all the thresholds in one place, so they can be adjusted after real matches ----
+    /** Opponent-hand risk (see pushRisk) up to which a push is always safe enough. */
+    private const val RISK_SAFE = 2.4f
+    /** Highest risk accepted when Lightning is ready to clear their answer. */
+    private const val RISK_WITH_LIGHTNING = 5.0f
+    /** Highest risk accepted when the opponent is out of elixir, or when our elixir is full. */
+    private const val RISK_PUNISH = 4.0f
+    /** The opponent counts as out of elixir at or below this estimate. */
+    private const val THEIR_ELIXIR_LOW = 4.0f
+    /** The opponent counts as full at or above this estimate (any answer can be played at once). */
+    private const val THEIR_ELIXIR_FULL = 9f
+    /** Minimum Lightning value (elixir) in defence, in a push, and as a free play with no push running. */
+    private const val LIGHTNING_DEFENCE_MIN = 5.5f
+    private const val LIGHTNING_PUSH_MIN = 5.0f
+    private const val LIGHTNING_FREE_MIN = 7.5f
+    /** A defender must score at least this to be played (lower when our tower is nearly gone). */
+    private const val DEFENCE_MIN_SCORE = 3.9f
+
+    /** Why the last call chose to wait (or what it chose): shown in the bot log to help tune the plan. */
+    @Volatile var lastWhy: String = ""
+        private set
+
     /** Lightning strikes this many targets, the ones with the highest hit points. */
     private const val LIGHTNING_TARGETS = 3
 
@@ -107,6 +129,7 @@ object CrDeckPlan {
         st: CrState, enemyElixir: Float, brain: CrBrain? = null,
         plays: List<OppPlay> = emptyList(), ownPlays: List<String> = emptyList()
     ): CrPlay? {
+        lastWhy = ""
         if (st.elixir < 0) return null
         val playable = ArrayList<Int>()
         for (i in 0..3) {
@@ -390,7 +413,7 @@ object CrDeckPlan {
         val towerHp = st.towers[if (leftLane) "left_ally_princess" else "right_ally_princess"] ?: -1f
         val panic = towerHp > 0f && towerHp <= 420f * m
         var best: CrPlay? = null
-        var bestScore = if (panic) 2.5f else 3.9f
+        var bestScore = if (panic) 2.5f else DEFENCE_MIN_SCORE
         for (i in playable) {
             val c = st.hand[i] ?: continue
             val ev = st.handArt.getOrNull(i)?.endsWith("_ev1") == true
@@ -449,7 +472,7 @@ object CrDeckPlan {
                 }
                 "lightning" -> {
                     val pick = lightningPick(st, brain, threats, false)
-                    if (pick != null && pick.value >= 5.5f && pick.hits >= 2) {
+                    if (pick != null && pick.value >= LIGHTNING_DEFENCE_MIN && pick.hits >= 2) {
                         score = 6f + 0.6f * pick.value
                         spell = true
                         tx = pick.tx
@@ -507,12 +530,18 @@ object CrDeckPlan {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
         // The owner's rule: before double elixir nothing is attacked; at full elixir only a defensive bank play.
-        if (ATTACK_ONLY_IN_DOUBLE && !dbl) return bank(st, idx, underThreat)
+        if (ATTACK_ONLY_IN_DOUBLE && !dbl) {
+            lastWhy = "قبل از اکسیر دوبرابر: فقط دفاع"
+            return bank(st, idx, underThreat)
+        }
 
         // Match state: protect a lead at the end, go all-in when behind at the end.
         val lead = crownLead(st)
         val endgame = st.overtime || st.timeLeft in 0..40
-        if (lead > 0 && endgame) return null
+        if (lead > 0 && endgame) {
+            lastWhy = "جلو هستیم و آخر بازی است: فقط دفاع"
+            return null
+        }
         val allIn = lead < 0 && endgame
 
         val witchIdx = idx["mother_witch"] ?: idx["witch"]
@@ -534,25 +563,29 @@ object CrDeckPlan {
             // they have just spent their elixir, or Lightning is ready to clear their answer, or we would waste elixir.
             // Lightning counts as ready when it is in hand or arrives within two plays (the push itself is one).
             val lightning = lightningNear(st) || playsUntilInHand(st, ownPlays, "lightning") <= 2
-            val punish = enemyElixir <= 4.0f
+            val punish = enemyElixir <= THEIR_ELIXIR_LOW
             val window = allIn || when {
                 // They are full: any answer can be played at once, so only a nearly harmless hand is worth pushing into.
-                enemyElixir >= 9f && risk > 1.5f -> false
-                risk <= 2.4f -> true
-                lightning && risk <= 5.0f -> true
-                punish && risk <= 4.0f -> true
-                st.elixir >= 10 && risk <= 4.0f -> true
+                enemyElixir >= THEIR_ELIXIR_FULL && risk > 1.5f -> false
+                risk <= RISK_SAFE -> true
+                lightning && risk <= RISK_WITH_LIGHTNING -> true
+                punish && risk <= RISK_PUNISH -> true
+                st.elixir >= 10 && risk <= RISK_PUNISH -> true
                 else -> false
             }
             val lightningIdx = idx["lightning"]
             if (lightningIdx != null && st.elixir >= 6 && !underThreat) {
                 val siege = st.enemies.any { it.unit.building && (it.unit.name == "x_bow" || it.unit.name == "mortar") }
                 val pick = lightningPick(st, brain, st.enemies, true)
-                if (pick != null && pick.value >= (if (siege) 3.5f else 7.5f) && (siege || pick.kills >= 2)) {
+                if (pick != null && pick.value >= (if (siege) 3.5f else LIGHTNING_FREE_MIN) && (siege || pick.kills >= 2)) {
                     return CrPlay(lightningIdx, pick.tx, pick.ty, "lightning سودمند (" + pick.hits + " هدف)")
                 }
             }
-            if (!window) return bank(st, idx, underThreat)
+            if (!window) {
+                lastWhy = "منتظر پنجرهٔ حمله | خطر دست حریف %.1f | اکسیر حریف %.1f | لایتنینگ %s".format(
+                    risk, enemyElixir, if (lightning) "آماده" else "دور")
+                return bank(st, idx, underThreat)
+            }
             val left = attackLeft(st, plays)
             val laneX = if (left) 3 else 14
             // Keep some elixir back for the defence when they probably hold a fast card and are full.
@@ -589,7 +622,7 @@ object CrDeckPlan {
             val lightningIdx = idx["lightning"]
             if (lightningIdx != null && st.elixir >= 6) {
                 val pick = lightningPick(st, brain, near, f.ty >= 15)
-                if (pick != null && pick.value >= 5.0f) {
+                if (pick != null && pick.value >= LIGHTNING_PUSH_MIN) {
                     return CrPlay(lightningIdx, pick.tx, pick.ty, "حمله lightning (" + pick.hits + " هدف)")
                 }
             }
