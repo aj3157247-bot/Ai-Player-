@@ -299,22 +299,24 @@ class CrBrain(ctx: Context) {
 
     private fun spawnCard(w: ArrayList<E>, name: String, tx: Float, ty: Float, m: Float): Boolean {
         val c = cards[name] ?: return false
-        if (c.type == "spell") {
-            if (c.spellDmg <= 0f) return false
+        var any = false
+        if (c.type == "spell" && c.spellDmg > 0f) {
             val dmg = c.spellDmg * m
             for (o in w) {
                 if (o.side == 0 || !o.alive) continue
                 if (dist(o, tx, ty) > c.spellR + 0.5f) continue
                 o.hp -= if (o.tower) dmg * c.towerPct / 100f else dmg
             }
-            return true
+            any = true
         }
-        var any = false
+        // Troops, buildings and spell-like cards that leave units behind (Goblin Barrel, Barbarian Barrel, Heal
+        // Spirit). Before, a spell without damage returned here at once, so the Goblin Barrel was never simulated.
+        val deployTime = if (c.type == "spell") 0.5f else 1.0f
         for (s in c.summons) {
             if (s.first.isEmpty()) continue
             for (i in 0 until s.second) {
                 val ox = (i - (s.second - 1) / 2f) * 0.55f
-                val e = makeUnit(0, s.first, tx + ox, ty, m, 1.0f)
+                val e = makeUnit(0, s.first, tx + ox, ty, m, deployTime)
                 if (e != null) {
                     w.add(e)
                     any = true
@@ -405,7 +407,11 @@ class CrBrain(ctx: Context) {
      * How well a card of ours fights a group of enemy units: above 1 it wins the fight (our tower's help included),
      * below 1 it loses, about 0.1 when it cannot even hit them. The elixir traded is part of the number.
      */
-    fun matchup(cardName: String, group: List<CrDet>, m: Float): Float {
+    fun matchup(cardName: String, group: List<CrDet>, m: Float): Float =
+        matchupNames(cardName, group.map { it.unit.name }, m)
+
+    /** The same fight for a plain list of unit names (also used to ask how well THEIR card fights OUR units). */
+    fun matchupNames(cardName: String, group: List<String>, m: Float): Float {
         val c = cards[cardName] ?: return 0f
         if (c.type == "spell" || group.isEmpty()) return 0f
         var ownHp = 0f
@@ -431,14 +437,14 @@ class CrBrain(ctx: Context) {
         var buildingTargeters = false
         var speedSum = 0f
         var speedN = 0
-        for (d in group) {
-            val e = units[d.unit.name] ?: continue
+        for (gn in group) {
+            val e = units[gn] ?: continue
             if (e.spd > 0f) {
                 speedSum += e.spd
                 speedN++
             }
             eHp += e.hp
-            eValue += valueOf(d.unit.name)
+            eValue += valueOf(gn)
             if (e.onlyB) buildingTargeters = true
             // Units that go only for buildings ignore our troops; a building of ours draws them.
             val hitsUs = if (e.onlyB) hasBuilding else true
@@ -452,8 +458,8 @@ class CrBrain(ctx: Context) {
         var ownDps = 0f
         for (o in own) {
             var canHit = 0
-            for (d in group) {
-                val e = units[d.unit.name] ?: continue
+            for (gn in group) {
+                val e = units[gn] ?: continue
                 val ok = (if (e.fly) o[1] > 0f else o[2] > 0f) && (o[3] == 0f || e.bld)
                 if (ok) canHit++
             }
@@ -473,6 +479,76 @@ class CrBrain(ctx: Context) {
         val win = Math.min(tDie / tKill, 3f)
         val eff = ((eValue + 1.5f) / (c.cost + 1.5f)).coerceIn(0.5f, 1.5f)
         return win * eff
+    }
+
+    /** The unit names a card puts on the field (each summoned unit repeated, at most 8 in all). */
+    fun unitNamesOf(cardName: String): List<String> {
+        val c = cards[cardName] ?: return emptyList()
+        val out = ArrayList<String>()
+        for (s in c.summons) {
+            if (s.first.isEmpty()) continue
+            for (i in 0 until s.second) if (out.size < 8) out.add(s.first)
+        }
+        return out
+    }
+
+    /**
+     * How well the opponent's probable hand answers [cardName] if we play it now. For every card they may hold:
+     * the chance it is in their hand x whether they can pay for it x how well it fights our units. The two best
+     * answers are added (an answer and a backup). Around 0 = nothing they hold stops it, 2 or more = a wall.
+     */
+    fun counterRisk(cardName: String, opp: OppContext, m: Float): Float {
+        val names = unitNamesOf(cardName)
+        if (names.isEmpty()) return 0f
+        val ws = ArrayList<Float>()
+        for ((oc, p) in opp.cycle.inHand) {
+            if (p < 0.12f) continue
+            val oi = cards[oc] ?: continue
+            val affordable = ((opp.enemyElixir + 1.5f - oi.cost) / 2f).coerceIn(0.1f, 1f)
+            val q: Float
+            if (oi.type == "spell") {
+                // A damage spell only answers small units: count how many of ours it kills outright.
+                var kills = 0
+                for (n in names) if ((units[n]?.hp ?: 99999f) <= oi.spellDmg) kills++
+                q = if (oi.spellDmg <= 0f) 0f else if (kills >= 2) Math.min(1.5f, 0.4f * kills) else if (kills == 1 && names.size == 1) 0.5f else 0f
+            } else {
+                q = (matchupNames(oc, names, m) - 0.7f).coerceIn(0f, 2f)
+            }
+            ws.add(p * affordable * q)
+        }
+        // Cards we have never seen are taken as mildly useful (often a spell).
+        if (opp.cycle.unknownSlots > 0) ws.add(0.35f * opp.cycle.unknownInHand)
+        ws.sortDescending()
+        var risk = 0f
+        if (ws.size > 0) risk += ws[0]
+        if (ws.size > 1) risk += 0.6f * ws[1]
+        return risk
+    }
+
+    /**
+     * Keep the only answer to a strong card they probably hold: if playing [cardName] would leave us without any
+     * card that beats it, and they will probably have it soon, the play costs extra. (Before, only air was checked.)
+     */
+    private fun holdPredicted(cardName: String, st: CrState, opp: OppContext, m: Float): Float {
+        var pen = 0f
+        for ((oc, p) in opp.cycle.inHand) {
+            if (p < 0.35f) continue
+            val oi = cards[oc] ?: continue
+            if (oi.type == "spell" || oi.cost < 3) continue
+            val names = unitNamesOf(oc)
+            if (names.isEmpty()) continue
+            var mine = 0f
+            var other = 0f
+            for (i in 0..3) {
+                val hc = st.hand[i] ?: continue
+                val ci = cards[hc.name] ?: continue
+                if (ci.type == "spell") continue
+                val mu = matchupNames(hc.name, names, m)
+                if (hc.name == cardName) mine = mu else if (mu > other) other = mu
+            }
+            if (mine >= 1.0f && other < 0.9f) pen += p * (if (oc in fastNames || oc in tankNames) 1.6f else 1.0f)
+        }
+        return Math.min(pen, 2.5f)
     }
 
     private fun nearestTile(x: Int, y: Int, tiles: Set<Int>): IntArray? {
@@ -567,8 +643,46 @@ class CrBrain(ctx: Context) {
         return best
     }
 
+    /** The best place found by [bestTile]: its gain in elixir, and the gain of the first place of the list. */
+    class TilePick(val tx: Int, val ty: Int, val net: Float, val firstNet: Float)
+
+    /**
+     * Plays the next 8 seconds in its head for [cardName] on every tile of [tiles] and returns the tile with the best
+     * gain (units killed and tower damage minus what is lost, minus the card's price). The first tile of the list is
+     * the caller's own choice; its gain is returned too so the caller can keep it unless another tile is clearly
+     * better. Null when the card cannot be simulated.
+     */
+    fun bestTile(st: CrState, cardName: String, tiles: List<IntArray>): TilePick? {
+        val info = cards[cardName] ?: return null
+        if (tiles.isEmpty()) return null
+        val m = levelOf(st)
+        val base = buildWorld(st, m)
+        val baseRun = copy(base)
+        run(baseRun, 8f, m)
+        val baseScore = score(baseRun)
+        val price = (if (info.type == "spell") 0.8f else 0.5f) * info.cost
+        var best: IntArray? = null
+        var bestNet = -1000f
+        var firstNet = -1000f
+        val done = HashSet<Int>()
+        for ((k, t) in tiles.withIndex()) {
+            if (!done.add(t[1] * 18 + t[0]) && k > 0) continue
+            val w = copy(base)
+            if (!spawnCard(w, cardName, t[0] + 0.5f, t[1] + 0.5f, m)) continue
+            run(w, 8f, m)
+            val net = score(w) - baseScore - price
+            if (k == 0) firstNet = net
+            if (net > bestNet) {
+                bestNet = net
+                best = t
+            }
+        }
+        val b = best ?: return null
+        return TilePick(b[0], b[1], bestNet, if (firstNet > -999f) firstNet else bestNet)
+    }
+
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
-    fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f): CrPlay? {
+    fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f, opp: OppContext? = null): CrPlay? {
         lastExplain = ""
         val ply = ArrayList<Int>()
         for (i in 0..3) {
@@ -584,7 +698,12 @@ class CrBrain(ctx: Context) {
         val dbl = st.overtime || (st.timeLeft in 0..60)
         // An opponent who has just spent his elixir cannot answer: punish him sooner.
         val punish = enemyElixir <= 3.5f
-        val reserve = if (dbl) 4 else if (punish) 5 else 6
+        // A cycle or air deck can answer fast: keep one more elixir back unless they are empty or it is double elixir.
+        val reserve = (if (dbl) 4 else if (punish) 5 else 6) + (if (dbl || punish) 0 else (opp?.profile?.reserveBonus ?: 0))
+        // They have just spent a lot and are nearly empty: the lane they did NOT use is open for a counter-push.
+        val prof = opp?.profile
+        val spendWindow = prof != null && !threat && prof.recentSpend >= 5f && enemyElixir <= 5f
+        val pushLeft = !(prof?.recentLeft ?: false)
         if (!threat && st.elixir < reserve) return null
         val baseRun = copy(base)
         run(baseRun, 8f, m)
@@ -601,6 +720,10 @@ class CrBrain(ctx: Context) {
             val info = cards[card.name]!!
             val mu = if (info.type != "spell" && group.isNotEmpty()) matchup(card.name, group, m) else 1f
             val hold = if (threat) 0f else holdPenalty(card.name, st)
+            val judged = opp != null && !threat && info.type != "spell"
+            val risk = if (judged) counterRisk(card.name, opp!!, m) else 0f
+            val holdP = if (judged) holdPredicted(card.name, st, opp!!, m) else 0f
+            val seenKeys = HashSet<Int>()
             val seenPlaces: List<FloatArray> = if (info.type == "spell") emptyList<FloatArray>() else CrPlayMemory.placements(st, card.name)
             val cand = ArrayList<IntArray>()
             if (info.type == "spell") {
@@ -630,6 +753,30 @@ class CrBrain(ctx: Context) {
                     if (added >= 3) break
                 }
                 if (threat) defenseTile(card.name, info, group, tileSet)?.let { cand.add(it) }
+                // A search over the threatened lane (only for cards that can even hit what is coming).
+                if (threat && group.isNotEmpty() && mu >= 0.3f) {
+                    val gl = (group.minByOrNull { it.ty } ?: group[0]).tx < 9
+                    val xs = if (gl) intArrayOf(3, 5, 7, 8) else intArrayOf(14, 12, 10, 9)
+                    for (x in xs) for (y in intArrayOf(6, 8, 10, 12)) if ((y * 18 + x) in tileSet) cand.add(intArrayOf(x, y))
+                }
+                // Support right behind our own advancing units.
+                if (!threat) {
+                    var sup = 0
+                    for (a in st.allies) {
+                        if (a.unit.building || a.ty !in 3..17) continue
+                        val bp = intArrayOf(a.tx.coerceIn(1, 16), (a.ty - 3).coerceIn(2, 13))
+                        if ((bp[1] * 18 + bp[0]) in tileSet) {
+                            cand.add(bp)
+                            sup++
+                        }
+                        if (sup >= 2) break
+                    }
+                }
+                // They just spent their elixir in one lane: the bridge of the other lane.
+                if (spendWindow) {
+                    val bx = if (pushLeft) 3 else 14
+                    for (bridgeY in intArrayOf(14, 13)) if ((bridgeY * 18 + bx) in tileSet) cand.add(intArrayOf(bx, bridgeY))
+                }
                 if (learned != null && learned.handIndex == i) cand.add(intArrayOf(learned.tx, learned.ty))
                 for (pl in seenPlaces) {
                     val sx = pl[0].toInt()
@@ -638,6 +785,7 @@ class CrBrain(ctx: Context) {
                 }
             }
             for (p in cand) {
+                if (!seenKeys.add(p[1] * 18 + p[0])) continue   // each place is simulated once
                 val w = copy(base)
                 if (!spawnCard(w, card.name, p[0] + 0.5f, p[1] + 0.5f, m)) continue
                 run(w, 8f, m)
@@ -649,6 +797,14 @@ class CrBrain(ctx: Context) {
                     if (mu < 0.25f) net -= 2f
                 }
                 net -= hold
+                if (judged) {
+                    // Their probable answers and the answer we would be left without are part of the price.
+                    net -= 0.9f * (opp?.profile?.counterWeight ?: 1f) * risk * Math.min(card.cost, 6) / 5f
+                    net -= holdP
+                    if (spendWindow && card.name in winConNames && p[1] >= 12 && (p[0] < 9) == pushLeft) {
+                        net += 1.5f + (if (enemyElixir <= 3f) 0.7f else 0f)
+                    }
+                }
                 if (learned != null && learned.handIndex == i && Math.abs(learned.tx - p[0]) + Math.abs(learned.ty - p[1]) <= 3) net += 1.5f
                 for (pl in seenPlaces) {
                     if (Math.abs(pl[0] - p[0]) + Math.abs(pl[1] - p[1]) <= 2f) {
@@ -661,7 +817,7 @@ class CrBrain(ctx: Context) {
                 if (net >= need && net > bestNet) {
                     bestNet = net
                     best = CrPlay(i, p[0], p[1], (if (threat) "دفاع مغز " else "حمله مغز ") + card.name)
-                    bestNote = card.name + " (" + p[0] + "," + p[1] + ") +" + "%.1f".format(net)
+                    bestNote = card.name + " (" + p[0] + "," + p[1] + ") +" + "%.1f".format(net) + (if (judged) " خطر پاسخ %.1f".format(risk) else "")
                 }
             }
         }

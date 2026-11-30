@@ -85,7 +85,7 @@ class CrPolicy(private val data: CrData) {
      * [enemyElixir] is the estimate of the opponent's elixir (low: punish sooner). With [allowDefense] false the
      * defending is left to the tactical brain, which picks the counter by how the cards really fight.
      */
-    fun choose(st: CrState, enemyElixir: Float = 5f, allowDefense: Boolean = true): CrPlay? {
+    fun choose(st: CrState, enemyElixir: Float = 5f, allowDefense: Boolean = true, opp: OppContext? = null): CrPlay? {
         val playable = (0..3).filter { i ->
             val c = st.hand[i]
             st.ready[i] && c != null && c.cost >= 0 && c.cost <= st.elixir
@@ -112,13 +112,18 @@ class CrPolicy(private val data: CrData) {
                 val cx = e.tx
                 val cy = (e.ty - 2).coerceIn(0, 31)
                 var v = 0
+                var n = 0
                 for (o in spellTargets) {
                     val dx = (o.tx - cx).toFloat()
                     val dy = (o.ty - cy - 2).toFloat()
-                    if (Math.hypot(dx.toDouble(), dy.toDouble()) <= radius) v += weight(o)
+                    if (Math.hypot(dx.toDouble(), dy.toDouble()) <= radius) {
+                        v += weight(o)
+                        n++
+                    }
                 }
                 val score = (v.toFloat() / c.cost.coerceAtLeast(1)) * CrLearning.preference(c.name, "defense", st.ownDeck)
-                if (v >= min && score > bestSpellScore) {
+                // At least two units: a single Hog or Giant used to be enough to spend Arrows, Zap or Fireball.
+                if (v >= min && n >= 2 && score > bestSpellScore) {
                     bestSpellScore = score
                     bestSpell = CrPlay(i, cx.coerceIn(0, 17), cy, c.name + " x" + v)
                 }
@@ -189,12 +194,15 @@ class CrPolicy(private val data: CrData) {
         // 4. Attack or save elixir.
         val opening = st.timeLeft >= 160 && st.allies.isEmpty()
         val dbl = st.overtime || st.timeLeft in 0..60
-        val needElixir = if (opening) 6 else if (enemyElixir <= 3.5f) 5 else if (dbl) 7 else 8
+        val needElixir = (if (opening) 6 else if (enemyElixir <= 3.5f) 5 else if (dbl) 7 else 8) +
+            (if (opening || dbl || enemyElixir <= 3.5f) 0 else (opp?.profile?.reserveBonus ?: 0))
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
         val leftWeak = when {
             lh == 0f -> false
             rh == 0f -> true
+            // The lane where they have just put their cards is busy: push the other one.
+            opp != null && Math.abs(opp.busy(true) - opp.busy(false)) >= 2f -> opp.busy(true) < opp.busy(false)
             lh >= 0f && rh >= 0f && lh != rh -> lh < rh
             else -> rnd.nextBoolean()
         }

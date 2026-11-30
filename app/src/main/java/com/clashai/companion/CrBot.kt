@@ -88,6 +88,11 @@ object CrBot {
         if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); ownPlays.clear() }
         prevTimeLeft = st.timeLeft
         val enemyElixir = oppElixir.update(st, vv.data, now)
+        // Who the opponent is: deck style, favourite lane, cycle (which cards are in their hand) and the card they
+        // are most likely to play next. A failure here only costs the prediction, never the play.
+        val oppCtx: OppContext? = try {
+            CrOppProfile.build(st, vv.data, oppElixir.plays.toList(), enemyElixir, now)
+        } catch (e: Throwable) { null }
 
         val handText = (0..3).joinToString(" ") { i ->
             val c = st.hand[i]
@@ -104,7 +109,7 @@ object CrBot {
                 null
             }
         }
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else "")
+        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
         val sig = st.handArt.joinToString(",")
         // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
@@ -121,12 +126,14 @@ object CrBot {
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
-        val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
+        val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) { null }
         val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) { null } } else null
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
-        val play = if (deckMode) deckPlay else (brainPlay ?: (if (learnedOk) learned else null) ?: policy?.choose(st, enemyElixir, b == null))
+        // With a brain and a real threat on our side the old scripted policy must not spend the elixir the defence needs.
+        val policyAllowed = !(b != null && threatNow && st.elixir < 9)
+        val play = if (deckMode) deckPlay else (brainPlay ?: (if (learnedOk) learned else null) ?: (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null))
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait

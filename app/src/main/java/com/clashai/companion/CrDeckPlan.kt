@@ -311,7 +311,8 @@ object CrDeckPlan {
      */
     private fun pushRisk(cycle: CycleInfo): Float {
         val ws = ArrayList<Float>()
-        for ((c, p) in cycle.inHand) ws.add((antiTank[c] ?: 0.4f) * p)
+        // A card that comes into their hand with their very next play is nearly as good as one already there.
+        for ((c, p) in cycle.inHand) ws.add((antiTank[c] ?: 0.4f) * Math.min(1f, p + 0.4f * cycle.chanceNext(c)))
         // Unseen cards (often spells and small cards) are taken as mildly useful.
         if (cycle.unknownSlots > 0) ws.add(0.8f * cycle.unknownInHand)
         ws.sortDescending()
@@ -530,7 +531,24 @@ object CrDeckPlan {
                 bestScore = score
             }
         }
-        return best
+        return refineTile(st, best, brain, leftLane)
+    }
+
+    /**
+     * The rules pick the card; the simulation then looks for the best place for it. The rule's own tile is kept
+     * unless another tile of the threatened lane gains clearly more (Goblin Hut and spells keep their place).
+     */
+    private fun refineTile(st: CrState, play: CrPlay?, brain: CrBrain?, leftLane: Boolean): CrPlay? {
+        if (play == null || brain == null) return play
+        val c = st.hand[play.handIndex] ?: return play
+        if (c.name != "bowler" && c.name != "baby_dragon" && c.name != "witch" && c.name != "mother_witch") return play
+        val tiles = ArrayList<IntArray>()
+        tiles.add(intArrayOf(play.tx, play.ty))
+        val xs = if (leftLane) intArrayOf(3, 5, 6, 8) else intArrayOf(14, 12, 11, 9)
+        for (x in xs) for (y in intArrayOf(6, 8, 10, 12)) if (placeable(x, y)) tiles.add(intArrayOf(x, y))
+        val pick = try { brain.bestTile(st, c.name, tiles) } catch (e: Throwable) { null } ?: return play
+        if (pick.net < pick.firstNet + 0.6f) return play
+        return CrPlay(play.handIndex, pick.tx, pick.ty, play.note)
     }
 
     // ------------------------------------------------------------------ attack
