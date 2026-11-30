@@ -570,6 +570,29 @@ object CrDeckPlan {
     ): CrPlay? {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
+        // Finisher: a Lightning that takes a weakened princess tower down is a crown, worth more than any push.
+        // Lightning strikes the three highest-hit-point targets, so it only counts when fewer than three
+        // stronger units stand around the tower and steal the strikes.
+        val finisherIdx = idx["lightning"]
+        if (finisherIdx != null && st.elixir >= 6 && !underThreat) {
+            val lInfo = brain?.cardInfo("lightning")
+            val lvl = brain?.matchLevel(st) ?: 3.2f
+            val lBase = if (lInfo != null && lInfo.spellDmg > 0f) lInfo.spellDmg else 413f
+            val lPct = (if (lInfo != null && lInfo.towerPct in 1f..100f) lInfo.towerPct else 25f) / 100f
+            val lTowerDmg = lBase * lvl * lPct
+            for ((towerName, towerX) in listOf("left_enemy_princess" to 3, "right_enemy_princess" to 14)) {
+                val towerHp = st.towers[towerName] ?: -1f
+                if (towerHp <= 0f || towerHp > lTowerDmg * 0.97f) continue
+                var stronger = 0
+                for (e in st.enemies) {
+                    val d = Math.hypot((e.tx - towerX).toDouble(), (e.ty - 2 - 25).toDouble())
+                    if (d > 3.1) continue
+                    val unitHp = (brain?.unitStats(e.unit.name)?.hp ?: 300f) * lvl
+                    if (unitHp > towerHp) stronger++
+                }
+                if (stronger < 3) return CrPlay(finisherIdx, towerX, 25, "حمله ضربهٔ نهایی lightning روی تاور")
+            }
+        }
         // The owner's rule: before double elixir nothing is attacked; at full elixir only a defensive bank play.
         if (ATTACK_ONLY_IN_DOUBLE && !dbl && st.elixir < SINGLE_ELIXIR_ATTACK_AT) {
             lastWhy = "قبل از اکسیر دوبرابر: فقط دفاع (اکسیر ${st.elixir})"
