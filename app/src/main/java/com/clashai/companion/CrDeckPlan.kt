@@ -442,8 +442,18 @@ object CrDeckPlan {
         // Our tower in this lane is nearly gone: accept a weaker answer and ignore the price.
         val towerHp = st.towers[if (leftLane) "left_ally_princess" else "right_ally_princess"] ?: -1f
         val panic = towerHp > 0f && towerHp <= 420f * m
+        // The attackers are almost at the tower: a decent answer now beats a perfect one too late.
+        val critical = target.ty <= 10
+        // Our own troops already in this lane may handle the attack: do not pile more elixir on top.
+        var ownValue = 0f
+        for (a in st.allies) {
+            if (a.ty > 17 || a.unit.building || a.unit.name == "electro_giant") continue
+            if ((a.tx < 9) != leftLane) continue
+            ownValue += brain?.unitValue(a.unit.name) ?: (weight(a) * 1.2f)
+        }
+        val covered = !panic && !critical && ownValue > 0f && ownValue >= threatElixir * 0.9f
         var best: CrPlay? = null
-        var bestScore = if (panic) 2.5f else DEFENCE_MIN_SCORE
+        var bestScore = if (panic || critical) 2.5f else DEFENCE_MIN_SCORE
         for (i in playable) {
             val c = st.hand[i] ?: continue
             val ev = st.handArt.getOrNull(i)?.endsWith("_ev1") == true
@@ -512,6 +522,7 @@ object CrDeckPlan {
                 else -> {}   // Electro Giant is never used to defend
             }
             if (score <= bestScore) continue
+            if (covered && !spell) continue
             val note = "دفاع " + c.name
             val p = if (spell) CrPlay(i, tx.coerceIn(0, 17), ty.coerceIn(0, 31), note) else place(i, tx, ty, note)
             if (p != null) {
@@ -589,6 +600,16 @@ object CrDeckPlan {
         val f = front
 
         if (f == null) {
+            // A Baby Dragon / Witch that survived a defence: Electro Giant right behind it is a free counter-push.
+            val survivor = st.allies.filter {
+                val n = it.unit.name
+                (n == "baby_dragon" || n == "witch" || n == "mother_witch") && it.ty in 2..14
+            }.maxByOrNull { it.ty }
+            val egCounter = idx["electro_giant"]
+            if (survivor != null && egCounter != null && st.elixir >= 7 && !underThreat && (risk <= RISK_PUNISH || allIn)) {
+                val p = place(egCounter, survivor.tx.coerceIn(1, 16), (survivor.ty - 3).coerceIn(2, 12), "ضدحمله electro_giant")
+                if (p != null) return p
+            }
             // No push yet. Open one only at a good moment: their possible hand is weak against Electro Giant, or
             // they have just spent their elixir, or Lightning is ready to clear their answer, or we would waste elixir.
             // Lightning counts as ready when it is in hand or arrives within two plays (the push itself is one).

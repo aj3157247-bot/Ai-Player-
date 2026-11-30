@@ -280,10 +280,15 @@ class CrVision(ctx: Context) {
         return n.toFloat() / (c.w * c.h)
     }
 
+    private var pixelBuffer = IntArray(0)
+
+    @Synchronized
     fun read(frame: Bitmap, replay: Boolean = false): CrState {
         val w = frame.width
         val h = frame.height
-        val px = IntArray(w * h)
+        // One big buffer reused for every frame (about 10 MB per read otherwise), so the bot reads faster and the GC stays quiet.
+        if (pixelBuffer.size != w * h) pixelBuffer = IntArray(w * h)
+        val px = pixelBuffer
         frame.getPixels(px, 0, w, 0, 0, w, h)
         val now = System.currentTimeMillis()
 

@@ -135,6 +135,11 @@ class ScreenCaptureService : Service() {
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val rowPadding = rowStride - pixelStride * width
+        if (rowPadding == 0) {
+            val direct = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            direct.copyPixelsFromBuffer(plane.buffer)
+            return direct
+        }
         val padded = Bitmap.createBitmap(width + rowPadding / pixelStride, height, Bitmap.Config.ARGB_8888)
         padded.copyPixelsFromBuffer(plane.buffer)
         val cropped = Bitmap.createBitmap(padded, 0, 0, width, height)
