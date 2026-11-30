@@ -134,6 +134,20 @@ class CrVision(ctx: Context) {
     private val opponent = CrOpponent(data)
     private val unitTracker = CrUnitTracker(data)
 
+    init {
+        CrCardBank.start(ctx, data) { rgb, w, h -> embedCard(rgb, w, h) }
+    }
+
+    /** The embedding of one card picture (RGB, w x h), the same way hand cards are embedded. */
+    fun embedCard(rgb: ByteArray, w: Int, h: Int): FloatArray? {
+        val mh = cardModel.inH
+        val mw = cardModel.inW
+        val r = CrImg.resize(rgb, w, h, mw, mh)
+        val (emb, shape) = cardModel.run(r, 1, mh, mw)
+        val dim = shape[1].toInt()
+        return if (emb.size >= dim) emb.copyOf(dim) else null
+    }
+
     // Memory of the battle so far.
     private var lastCards: Array<String?> = arrayOfNulls(5)
     private val seen = LinkedHashSet<String>()
@@ -409,11 +423,12 @@ class CrVision(ctx: Context) {
 
     /** The art name of each of the 5 card positions (null: blank or unsure), every card at most once. */
     private fun assignCards(emb: FloatArray, dim: Int): Array<String?> {
+        val (names, vecs) = data.snapshot()
         val restrict = seen.size >= 8
         val keys = ArrayList<String>()      // card key per art
         val artIdx = ArrayList<Int>()
-        for (a in data.artNames.indices) {
-            val key = data.artNames[a].removeSuffix("_ev1")
+        for (a in names.indices) {
+            val key = names[a].removeSuffix("_ev1")
             if (restrict && key != "blank" && key !in seen) continue
             keys.add(key)
             artIdx.add(a)
@@ -423,7 +438,7 @@ class CrVision(ctx: Context) {
         for (pos in 0 until 5) {
             val best = HashMap<String, Cand>()
             for (j in artIdx.indices) {
-                val v = data.artVectors[artIdx[j]]
+                val v = vecs[artIdx[j]]
                 var sim = 0f
                 for (d in 0 until dim) sim += emb[pos * dim + d] * v[d]
                 val key = keys[j]
@@ -433,19 +448,19 @@ class CrVision(ctx: Context) {
                     if (lastCards[0] == key) bonus = 0.025f
                 } else if (lastCards[pos] == key || l0 == key) bonus = 0.025f
                 val cur = best[key]
-                if (cur == null || sim + bonus > cur.sim) best[key] = Cand(pos, key, data.artNames[artIdx[j]], sim + bonus)
+                if (cur == null || sim + bonus > cur.sim) best[key] = Cand(pos, key, names[artIdx[j]], sim + bonus)
             }
             // If the remembered deck gives no convincing match in this slot, reopen the
             // full catalogue instead of permanently forcing a stale/misread eight-card deck.
             if (restrict && (best.values.maxOfOrNull { it.sim } ?: 0f) < 0.66f) {
-                for (a in data.artNames.indices) {
-                    val key = data.artNames[a].removeSuffix("_ev1")
+                for (a in names.indices) {
+                    val key = names[a].removeSuffix("_ev1")
                     if (key == "blank" || key in seen) continue
-                    val v = data.artVectors[a]
+                    val v = vecs[a]
                     var sim = 0f
                     for (d in 0 until dim) sim += emb[pos * dim + d] * v[d]
                     val cur = best[key]
-                    if (cur == null || sim > cur.sim) best[key] = Cand(pos, key, data.artNames[a], sim)
+                    if (cur == null || sim > cur.sim) best[key] = Cand(pos, key, names[a], sim)
                 }
             }
             cands.addAll(best.values)

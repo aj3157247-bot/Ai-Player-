@@ -1,6 +1,7 @@
 package com.aiplayer.companion
 
 import android.content.Context
+import java.io.File
 import org.json.JSONArray
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,7 +15,8 @@ class CrData(ctx: Context) {
     val cards = HashMap<String, CrCard>()
     val units = ArrayList<CrUnit>()
     val artNames = ArrayList<String>()
-    val artVectors: Array<FloatArray>
+    val artVectors = ArrayList<FloatArray>()
+    private val lock = Any()
 
     init {
         val cj = JSONArray(readText(ctx, "crbot/cards.json"))
@@ -44,8 +46,33 @@ class CrData(ctx: Context) {
         val bytes = ctx.assets.open("crbot/embed_vectors.f32").use { it.readBytes() }
         val fb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
         val dim = fb.remaining() / artNames.size
-        artVectors = Array(artNames.size) { FloatArray(dim) }
-        for (i in artNames.indices) fb.get(artVectors[i])
+        for (i in artNames.indices) {
+            val v = FloatArray(dim)
+            fb.get(v)
+            artVectors.add(v)
+        }
+        // References downloaded on this phone (see CrCardBank).
+        val extra = File(ctx.filesDir, "cr_card_bank.txt")
+        if (extra.exists()) extra.forEachLine { line ->
+            val p = line.split("\t")
+            if (p.size == 3) runCatching {
+                val v = p[2].split(",").map { it.toFloat() }.toFloatArray()
+                if (v.size == dim) {
+                    artNames.add(p[1])
+                    artVectors.add(v)
+                }
+            }
+        }
+    }
+
+    fun addArt(name: String, vec: FloatArray) = synchronized(lock) {
+        artNames.add(name)
+        artVectors.add(vec)
+    }
+
+    /** A consistent copy of the reference list, safe to read while downloads add to it. */
+    fun snapshot(): Pair<List<String>, List<FloatArray>> = synchronized(lock) {
+        Pair(ArrayList(artNames), ArrayList(artVectors))
     }
 
     /** Resolve a card-art prototype to its playable base card. Unknown special-form art stays unknown. */
