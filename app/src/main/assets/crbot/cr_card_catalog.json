@@ -1,0 +1,1022 @@
+{
+  "source": "https://www.royaletools.com/cards (stats as of Nov 20, 2026)",
+  "count": 127,
+  "cards": [
+    {
+      "name": "Electro Spirit",
+      "rarity": "Common",
+      "elixir": 1,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/electro-spirit-v1.png"
+    },
+    {
+      "name": "Fire Spirit",
+      "rarity": "Common",
+      "elixir": 1,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/fire-spirit-v1.png"
+    },
+    {
+      "name": "Ice Spirit",
+      "rarity": "Common",
+      "elixir": 1,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/ice-spirit-v1.png"
+    },
+    {
+      "name": "Skeletons",
+      "rarity": "Common",
+      "elixir": 1,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/skeletons-v1.png"
+    },
+    {
+      "name": "Bats",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/bats-v1.png"
+    },
+    {
+      "name": "Berserker",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/berserker-v1.png"
+    },
+    {
+      "name": "Bomber",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/bomber-v1.png"
+    },
+    {
+      "name": "Giant Snowball",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/giant-snowball-v1.png"
+    },
+    {
+      "name": "Goblins",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/goblins-v1.png"
+    },
+    {
+      "name": "Spear Goblins",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/spear-goblins-v1.png"
+    },
+    {
+      "name": "Zap",
+      "rarity": "Common",
+      "elixir": 2,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/zap-v1.png"
+    },
+    {
+      "name": "Archers",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/archers-v1.png"
+    },
+    {
+      "name": "Arrows",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/arrows-v1.png"
+    },
+    {
+      "name": "Cannon",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/cannon-v1.png"
+    },
+    {
+      "name": "Firecracker",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/firecracker-v1.png"
+    },
+    {
+      "name": "Goblin Gang",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-gang-v1.png"
+    },
+    {
+      "name": "Knight",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": true,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/knight-v1.png"
+    },
+    {
+      "name": "Minions",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/minions-v1.png"
+    },
+    {
+      "name": "Royal Delivery",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-delivery-v1.png"
+    },
+    {
+      "name": "Skeleton Barrel",
+      "rarity": "Common",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/skeleton-barrel-v1.png"
+    },
+    {
+      "name": "Mortar",
+      "rarity": "Common",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/mortar-v1.png"
+    },
+    {
+      "name": "Skeleton Dragons",
+      "rarity": "Common",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/skeleton-dragons-v1.png"
+    },
+    {
+      "name": "Tesla",
+      "rarity": "Common",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/tesla-v1.png"
+    },
+    {
+      "name": "Barbarians",
+      "rarity": "Common",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/barbarians-v1.png"
+    },
+    {
+      "name": "Minion Horde",
+      "rarity": "Common",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/minion-horde-v1.png"
+    },
+    {
+      "name": "Rascals",
+      "rarity": "Common",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/rascals-v1.png"
+    },
+    {
+      "name": "Elite Barbarians",
+      "rarity": "Common",
+      "elixir": 6,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/elite-barbarians-v1.png"
+    },
+    {
+      "name": "Royal Giant",
+      "rarity": "Common",
+      "elixir": 6,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-giant-v1.png"
+    },
+    {
+      "name": "Royal Recruits",
+      "rarity": "Common",
+      "elixir": 7,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-recruits-v1.png"
+    },
+    {
+      "name": "Heal Spirit",
+      "rarity": "Rare",
+      "elixir": 1,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/heal-spirit-v1.png"
+    },
+    {
+      "name": "Ice Golem",
+      "rarity": "Rare",
+      "elixir": 2,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/ice-golem-v1.png"
+    },
+    {
+      "name": "Suspicious Bush",
+      "rarity": "Rare",
+      "elixir": 2,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/suspicious-bush-v1.png"
+    },
+    {
+      "name": "Dart Goblin",
+      "rarity": "Rare",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/dart-goblin-v1.png"
+    },
+    {
+      "name": "Earthquake",
+      "rarity": "Rare",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/earthquake-v1.png"
+    },
+    {
+      "name": "Elixir Golem",
+      "rarity": "Rare",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/elixir-golem-v1.png"
+    },
+    {
+      "name": "Mega Minion",
+      "rarity": "Rare",
+      "elixir": 3,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/mega-minion-v1.png"
+    },
+    {
+      "name": "Tombstone",
+      "rarity": "Rare",
+      "elixir": 3,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/tombstone-v1.png"
+    },
+    {
+      "name": "Battle Healer",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/battle-healer-v1.png"
+    },
+    {
+      "name": "Battle Ram",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/battle-ram-v1.png"
+    },
+    {
+      "name": "Bomb Tower",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/bomb-tower-v1.png"
+    },
+    {
+      "name": "Fireball",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/fireball-v1.png"
+    },
+    {
+      "name": "Flying Machine",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/flying-machine-v1.png"
+    },
+    {
+      "name": "Furnace",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/furnace-v1.png"
+    },
+    {
+      "name": "Goblin Cage",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-cage-v1.png"
+    },
+    {
+      "name": "Goblin Demolisher",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-demolisher-v1.png"
+    },
+    {
+      "name": "Goblin Hut",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-hut-v1.png"
+    },
+    {
+      "name": "Hog Rider",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/hog-rider-v1.png"
+    },
+    {
+      "name": "Mini P.E.K.K.A",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/mini-pekka-v1.png"
+    },
+    {
+      "name": "Minion Giant",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/minion-giant-v2.png"
+    },
+    {
+      "name": "Musketeer",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": true,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/musketeer-v3.png"
+    },
+    {
+      "name": "Valkyrie",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": true,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/valkyrie-v1.png"
+    },
+    {
+      "name": "Zappies",
+      "rarity": "Rare",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/zappies-v1.png"
+    },
+    {
+      "name": "Giant",
+      "rarity": "Rare",
+      "elixir": 5,
+      "evolution": true,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/giant-v1.png"
+    },
+    {
+      "name": "Inferno Tower",
+      "rarity": "Rare",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/inferno-tower-v1.png"
+    },
+    {
+      "name": "Royal Hogs",
+      "rarity": "Rare",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-hogs-v1.png"
+    },
+    {
+      "name": "Wizard",
+      "rarity": "Rare",
+      "elixir": 5,
+      "evolution": true,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/wizard-v1.png"
+    },
+    {
+      "name": "Barbarian Hut",
+      "rarity": "Rare",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/barbarian-hut-v1.png"
+    },
+    {
+      "name": "Elixir Collector",
+      "rarity": "Rare",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/elixir-collector-v1.png"
+    },
+    {
+      "name": "Rocket",
+      "rarity": "Rare",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/rocket-v1.png"
+    },
+    {
+      "name": "Three Musketeers",
+      "rarity": "Rare",
+      "elixir": 9,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/three-musketeers-v3.png"
+    },
+    {
+      "name": "Barbarian Barrel",
+      "rarity": "Epic",
+      "elixir": 2,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/barbarian-barrel-v1.png"
+    },
+    {
+      "name": "Goblin Curse",
+      "rarity": "Epic",
+      "elixir": 2,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-curse-v1.png"
+    },
+    {
+      "name": "Rage",
+      "rarity": "Epic",
+      "elixir": 2,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/rage-v1.png"
+    },
+    {
+      "name": "Wall Breakers",
+      "rarity": "Epic",
+      "elixir": 2,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/wall-breakers-v1.png"
+    },
+    {
+      "name": "Clone",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/clone-v1.png"
+    },
+    {
+      "name": "Goblin Barrel",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-barrel-v1.png"
+    },
+    {
+      "name": "Guards",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/guards-v1.png"
+    },
+    {
+      "name": "Skeleton Army",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/skeleton-army-v1.png"
+    },
+    {
+      "name": "Tornado",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/tornado-v1.png"
+    },
+    {
+      "name": "Vines",
+      "rarity": "Epic",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/vines-v1.png"
+    },
+    {
+      "name": "Baby Dragon",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/baby-dragon-v1.png"
+    },
+    {
+      "name": "Dark Prince",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/dark-prince-v1.png"
+    },
+    {
+      "name": "Freeze",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/freeze-v1.png"
+    },
+    {
+      "name": "Goblin Drill",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-drill-v1.png"
+    },
+    {
+      "name": "Hunter",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/hunter-v1.png"
+    },
+    {
+      "name": "Poison",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/poison-v1.png"
+    },
+    {
+      "name": "Rune Giant",
+      "rarity": "Epic",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/rune-giant-v1.png"
+    },
+    {
+      "name": "Balloon",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/balloon-v1.png"
+    },
+    {
+      "name": "Bowler",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/bowler-v1.png"
+    },
+    {
+      "name": "Cannon Cart",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/cannon-cart-v1.png"
+    },
+    {
+      "name": "Electro Dragon",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/electro-dragon-v1.png"
+    },
+    {
+      "name": "Executioner",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/executioner-v1.png"
+    },
+    {
+      "name": "Prince",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/prince-v1.png"
+    },
+    {
+      "name": "Void",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/void-v1.png"
+    },
+    {
+      "name": "Witch",
+      "rarity": "Epic",
+      "elixir": 5,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/witch-v1.png"
+    },
+    {
+      "name": "Giant Skeleton",
+      "rarity": "Epic",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/giant-skeleton-v1.png"
+    },
+    {
+      "name": "Goblin Giant",
+      "rarity": "Epic",
+      "elixir": 6,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-giant-v1.png"
+    },
+    {
+      "name": "Lightning",
+      "rarity": "Epic",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/lightning-v1.png"
+    },
+    {
+      "name": "X-Bow",
+      "rarity": "Epic",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/x-bow-v1.png"
+    },
+    {
+      "name": "Electro Giant",
+      "rarity": "Epic",
+      "elixir": 7,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/electro-giant-v1.png"
+    },
+    {
+      "name": "P.E.K.K.A",
+      "rarity": "Epic",
+      "elixir": 7,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/pekka-v1.png"
+    },
+    {
+      "name": "Golem",
+      "rarity": "Epic",
+      "elixir": 8,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/golem-v1.png"
+    },
+    {
+      "name": "Mirror",
+      "rarity": "Epic",
+      "elixir": 0,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/mirror-v1.png"
+    },
+    {
+      "name": "The Log",
+      "rarity": "Legendary",
+      "elixir": 2,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/the-log-v1.png"
+    },
+    {
+      "name": "Bandit",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/bandit-v2.png"
+    },
+    {
+      "name": "Fisherman",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/fisherman-v1.png"
+    },
+    {
+      "name": "Ice Wizard",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/ice-wizard-v1.png"
+    },
+    {
+      "name": "Miner",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/miner-v1.png"
+    },
+    {
+      "name": "Princess",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/princess-v1.png"
+    },
+    {
+      "name": "Royal Ghost",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-ghost-v1.png"
+    },
+    {
+      "name": "Electro Wizard",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/electro-wizard-v1.png"
+    },
+    {
+      "name": "Inferno Dragon",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/inferno-dragon-v1.png"
+    },
+    {
+      "name": "Lumberjack",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/lumberjack-v1.png"
+    },
+    {
+      "name": "Magic Archer",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": false,
+      "hero": true,
+      "image_url": "https://www.royaletools.com/cards/magic-archer-v1.png"
+    },
+    {
+      "name": "Mother Witch",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/mother-witch-v1.png"
+    },
+    {
+      "name": "Night Witch",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/night-witch-v1.png"
+    },
+    {
+      "name": "Phoenix",
+      "rarity": "Legendary",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/phoenix-v1.png"
+    },
+    {
+      "name": "Goblin Machine",
+      "rarity": "Legendary",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblin-machine-v1.png"
+    },
+    {
+      "name": "Graveyard",
+      "rarity": "Legendary",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/graveyard-v1.png"
+    },
+    {
+      "name": "Ram Rider",
+      "rarity": "Legendary",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/ram-rider-v1.png"
+    },
+    {
+      "name": "Ronin",
+      "rarity": "Legendary",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/ronin-v1.png"
+    },
+    {
+      "name": "Sparky",
+      "rarity": "Legendary",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/sparky-v1.png"
+    },
+    {
+      "name": "Spirit Empress",
+      "rarity": "Legendary",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/spirit-empress-v1.png"
+    },
+    {
+      "name": "Lava Hound",
+      "rarity": "Legendary",
+      "elixir": 7,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/lava-hound-v1.png"
+    },
+    {
+      "name": "Mega Knight",
+      "rarity": "Legendary",
+      "elixir": 7,
+      "evolution": true,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/mega-knight-v1.png"
+    },
+    {
+      "name": "Little Prince",
+      "rarity": "Champion",
+      "elixir": 3,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/little-prince-v1.png"
+    },
+    {
+      "name": "Golden Knight",
+      "rarity": "Champion",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/golden-knight-v1.png"
+    },
+    {
+      "name": "Mighty Miner",
+      "rarity": "Champion",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/mighty-miner-v1.png"
+    },
+    {
+      "name": "Skeleton King",
+      "rarity": "Champion",
+      "elixir": 4,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/skeleton-king-v1.png"
+    },
+    {
+      "name": "Archer Queen",
+      "rarity": "Champion",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/archer-queen-v1.png"
+    },
+    {
+      "name": "Goblinstein",
+      "rarity": "Champion",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/goblinstein-v1.png"
+    },
+    {
+      "name": "Monk",
+      "rarity": "Champion",
+      "elixir": 5,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/monk-v1.png"
+    },
+    {
+      "name": "Boss Bandit",
+      "rarity": "Champion",
+      "elixir": 6,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/boss-bandit-v1.png"
+    },
+    {
+      "name": "Cannoneer",
+      "rarity": "Tower Troop",
+      "elixir": null,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/cannoneer-v1.png"
+    },
+    {
+      "name": "Dagger Duchess",
+      "rarity": "Tower Troop",
+      "elixir": null,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/dagger-duchess-v1.png"
+    },
+    {
+      "name": "Royal Chef",
+      "rarity": "Tower Troop",
+      "elixir": null,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/royal-chef-v1.png"
+    },
+    {
+      "name": "Tower Princess",
+      "rarity": "Tower Troop",
+      "elixir": null,
+      "evolution": false,
+      "hero": false,
+      "image_url": "https://www.royaletools.com/cards/tower-princess-v1.png"
+    }
+  ]
+}
