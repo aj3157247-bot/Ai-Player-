@@ -103,7 +103,10 @@ object CrDeckPlan {
     /** The double-elixir check used by the bot everywhere else (a minute left, or overtime). */
     fun isDouble(st: CrState): Boolean = st.overtime || st.timeLeft in 0..60
 
-    fun choose(st: CrState, enemyElixir: Float, brain: CrBrain? = null, plays: List<OppPlay> = emptyList()): CrPlay? {
+    fun choose(
+        st: CrState, enemyElixir: Float, brain: CrBrain? = null,
+        plays: List<OppPlay> = emptyList(), ownPlays: List<String> = emptyList()
+    ): CrPlay? {
         if (st.elixir < 0) return null
         val playable = ArrayList<Int>()
         for (i in 0..3) {
@@ -121,7 +124,7 @@ object CrDeckPlan {
             val serious = threats.any { it.ty <= 14 && weight(it) >= 2 }
             if (serious && st.elixir < 9) return null
         }
-        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty(), brain, cycle)
+        return attack(st, playable, enemyElixir, dbl, threats.isNotEmpty(), brain, cycle, ownPlays)
     }
 
     /** One line about the opponent for the log: style of deck, how well their hand stops us, what they hold. */
@@ -205,6 +208,37 @@ object CrDeckPlan {
     }
 
     private fun lightningNear(st: CrState): Boolean = handHas(st, "lightning") || st.next?.name == "lightning"
+
+    /** Crowns (destroyed princess/king towers) we have taken minus the ones we have lost. */
+    private fun crownLead(st: CrState): Int {
+        var ours = 0
+        var theirs = 0
+        if ((st.towers["left_enemy_princess"] ?: -1f) == 0f) ours++
+        if ((st.towers["right_enemy_princess"] ?: -1f) == 0f) ours++
+        if ((st.towers["enemy_king"] ?: -1f) == 0f) ours += 3
+        if ((st.towers["left_ally_princess"] ?: -1f) == 0f) theirs++
+        if ((st.towers["right_ally_princess"] ?: -1f) == 0f) theirs++
+        if ((st.towers["ally_king"] ?: -1f) == 0f) theirs += 3
+        return ours - theirs
+    }
+
+    /**
+     * Plays until [card] of ours is in hand: 0 in hand, 1 next, otherwise its place in the waiting line (the card
+     * played longest ago comes first). Exact once we know the order of our own plays.
+     */
+    private fun playsUntilInHand(st: CrState, ownPlays: List<String>, card: String): Int {
+        for (c in st.hand) if (c != null && c.name == card) return 0
+        if (st.next?.name == card) return 1
+        val inView = HashSet<String>()
+        for (c in st.hand) if (c != null) inView.add(c.name)
+        st.next?.let { inView.add(it.name) }
+        val last = HashMap<String, Int>()
+        for (i in ownPlays.indices) last[ownPlays[i]] = i
+        val source = if (st.ownDeck.isEmpty()) deck.toList() else st.ownDeck
+        val rest = source.filter { it in deck && it !in inView }.distinct().sortedBy { last[it] ?: -1 }
+        val pos = rest.indexOf(card)
+        return if (pos < 0) 3 else Math.min(2 + pos, 4)
+    }
 
     /** How many cards in hand can shoot at air (Baby Dragon, Witch): the answers to air we must not waste. */
     private fun airAnswersInHand(st: CrState): Int {
@@ -458,12 +492,18 @@ object CrDeckPlan {
 
     private fun attack(
         st: CrState, playable: List<Int>, enemyElixir: Float, dbl: Boolean, underThreat: Boolean,
-        brain: CrBrain?, cycle: CycleInfo
+        brain: CrBrain?, cycle: CycleInfo, ownPlays: List<String>
     ): CrPlay? {
         val idx = HashMap<String, Int>()
         for (i in playable) idx[st.hand[i]!!.name] = i
         // The owner's rule: before double elixir nothing is attacked; at full elixir only a defensive bank play.
         if (ATTACK_ONLY_IN_DOUBLE && !dbl) return bank(st, idx, underThreat)
+
+        // Match state: protect a lead at the end, go all-in when behind at the end.
+        val lead = crownLead(st)
+        val endgame = st.overtime || st.timeLeft in 0..40
+        if (lead > 0 && endgame) return null
+        val allIn = lead < 0 && endgame
 
         val witchIdx = idx["mother_witch"] ?: idx["witch"]
         val oppAir = st.opponentCards.any { it in airCards }
@@ -482,9 +522,12 @@ object CrDeckPlan {
         if (f == null) {
             // No push yet. Open one only at a good moment: their possible hand is weak against Electro Giant, or
             // they have just spent their elixir, or Lightning is ready to clear their answer, or we would waste elixir.
-            val lightning = lightningNear(st)
+            // Lightning counts as ready when it is in hand or arrives within two plays (the push itself is one).
+            val lightning = lightningNear(st) || playsUntilInHand(st, ownPlays, "lightning") <= 2
             val punish = enemyElixir <= 4.0f
-            val window = when {
+            val window = allIn || when {
+                // They are full: any answer can be played at once, so only a nearly harmless hand is worth pushing into.
+                enemyElixir >= 9f && risk > 1.5f -> false
                 risk <= 2.4f -> true
                 lightning && risk <= 5.0f -> true
                 punish && risk <= 4.0f -> true
@@ -495,7 +538,7 @@ object CrDeckPlan {
             val left = attackLeft(st)
             val laneX = if (left) 3 else 14
             // Keep some elixir back for the defence when they probably hold a fast card and are full.
-            val reserve = if (fastChance >= 0.6f && enemyElixir > 4.5f) 2 else 0
+            val reserve = if (!allIn && fastChance >= 0.6f && enemyElixir > 4.5f) 2 else 0
             val eg = idx["electro_giant"]
             if (eg != null && st.elixir >= 7 + reserve && (!underThreat || st.elixir >= 9)) {
                 val p = place(eg, laneX, 3, "حمله electro_giant")
@@ -546,6 +589,14 @@ object CrDeckPlan {
                 if (cl != null && cl.count >= 3) {
                     return CrPlay(barrel, cl.cx.coerceIn(0, 17), (cl.cy - 2).coerceIn(0, 31), "حمله barbarian_barrel x" + cl.count)
                 }
+            }
+        }
+        // Counter-push: a Bowler that survived a defence gets Electro Giant behind it.
+        if (f.unit.name == "bowler" && (risk <= 4.0f || allIn)) {
+            val egI = idx["electro_giant"]
+            if (egI != null && st.elixir >= 7 && st.allies.none { it.unit.name == "electro_giant" }) {
+                val p = place(egI, f.tx.coerceIn(1, 16), (f.ty - 2).coerceIn(2, 13), "حمله electro_giant پشت bowler")
+                if (p != null) return p
             }
         }
         if (f.ty in 4..17) {

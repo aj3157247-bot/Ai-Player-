@@ -11,6 +11,8 @@ object CrBot {
     // The tactical brain's data (unit stats, matchups) is also read by the deck plan; loaded once.
     private var deckBrain: CrBrain? = null
     private var deckBrainTried = false
+    // Our own cards in the order they were played in this battle (for our own cycle).
+    private val ownPlays = ArrayList<String>()
     private var failures = 0
     private var lastReadAt = 0L
     private var lastInBattle = false
@@ -77,12 +79,12 @@ object CrBot {
         failures = 0
         lastInBattle = st.inBattle
         if (!st.inBattle) {
-            if (wasInBattle) { vv.reset(); oppElixir.reset(); prevTimeLeft = -1; wasInBattle = false }
+            if (wasInBattle) { vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false }
             return null
         }
         wasInBattle = true
         // A new battle starts without a non-battle frame in between: the timer jumps up.
-        if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) oppElixir.reset()
+        if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); ownPlays.clear() }
         prevTimeLeft = st.timeLeft
         val enemyElixir = oppElixir.update(st, vv.data, now)
 
@@ -119,7 +121,7 @@ object CrBot {
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
         val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir) } catch (e: Throwable) { null }
-        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList()) } catch (e: Throwable) { null } } else null
+        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) { null } } else null
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
@@ -159,6 +161,7 @@ object CrBot {
     fun resetSession() {
         vision?.reset()
         oppElixir.reset()
+        ownPlays.clear()
         prevTimeLeft = -1
         inFlightUntil = 0L
         pendingLearning = null
@@ -196,6 +199,7 @@ object CrBot {
         pendingLearning = null
         inFlightUntil = 0L
         if (success && pending != null) {
+            ownPlays.add(pending.card)
             CrLearning.recordMove(pending.card, pending.role, pending.ownDeck, pending.opponentDeck, pending.elixir, pending.threats)
         } else if (!success) {
             // A failed gesture is retried quickly instead of freezing the bot for a second and a half.
