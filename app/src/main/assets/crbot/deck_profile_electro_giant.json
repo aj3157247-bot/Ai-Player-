@@ -1,0 +1,18 @@
+{
+  "deck_name": "Electro Giant + Bowler + Baby Dragon (user deck)",
+  "average_elixir": 4.4,
+  "cards": [
+    {"key": "electro_giant", "cost": 7, "evolution_after_uses": 1, "role": "win_condition", "play": "behind the tower in the chosen lane at 7+ elixir, then support behind it"},
+    {"key": "bowler", "cost": 5, "hero": true, "role": "defence_and_push", "play": "defends ground units (best vs fast ground and swarms), or supports the push behind Electro Giant"},
+    {"key": "baby_dragon", "cost": 4, "evolution_after_uses": 2, "role": "air_defence_and_support", "play": "best vs air and swarms; kept for defence when the opponent owns air cards"},
+    {"key": "goblin_hut", "cost": 4, "role": "building_distraction", "play": "centre of our half vs hog/ram and tanks; overflow pressure at the bridge"},
+    {"key": "barbarian_barrel", "cost": 2, "role": "spell_swarm", "play": "on clusters of 2+ ground swarm units (defence) or 3+ (in a push)"},
+    {"key": "tornado", "cost": 3, "role": "spell_pull", "play": "pull 2+ defenders together when the push crosses the river"},
+    {"key": "lightning", "cost": 6, "role": "spell_big", "play": "on buildings and ranged defenders when the value is 5+; on 2+ heavy units in defence"},
+    {"key": "mother_witch", "cost": 4, "role": "support_defence", "note": "The 8th card in the screenshot has 4 elixir and a magenta helmet with cyan eyes, which looks like Mother Witch, not Witch (5 elixir). The plan accepts both names; confirm in the game."}
+  ],
+  "not_done": [
+    "Hero ability of Bowler is not triggered (it needs a tap on the unit on the field).",
+    "Evolution state is read from the hand card art (_ev1); the plan does not count uses."
+  ]
+}
