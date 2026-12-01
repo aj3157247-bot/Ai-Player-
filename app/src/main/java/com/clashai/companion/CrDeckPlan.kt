@@ -25,7 +25,7 @@ object CrDeckPlan {
      * Elixir at which the "no attack before double elixir" rule is lifted. Standing at full elixir only wastes it
      * (it cannot go above 10), so at this level the bot always starts something. Set to 11 to restore the strict rule.
      */
-    private const val SINGLE_ELIXIR_ATTACK_AT = 10
+    private const val SINGLE_ELIXIR_ATTACK_AT = 9
 
     // ---- Tuning knobs: all the thresholds in one place, so they can be adjusted after real matches ----
     /** Opponent-hand risk (see pushRisk) up to which a push is always safe enough. */
@@ -171,8 +171,14 @@ object CrDeckPlan {
         val cycle = CrOppCycle.analyse(st.opponentCards, plays)
         val threats = st.enemies.filter { !it.unit.building && (it.ty <= 16 || (it.ty <= 22 && it.unit.name in fast)) }
         if (threats.isNotEmpty()) {
-            val d = defend(st, playable, threats, brain, cycle)
+            val d = defend(st, playable, threats, brain, cycle, false)
             if (d != null) return d
+            // Nothing scored well enough, but the attackers are already at our tower: a decent answer now beats
+            // sitting on the elixir (this was the bot standing still with 9 elixir while its tower fell).
+            if (threats.any { it.ty <= 14 } && st.elixir >= 5) {
+                val e = defend(st, playable, threats, brain, cycle, true)
+                if (e != null) return e
+            }
             // Something serious is close but nothing good can be played yet: keep the elixir for the next card.
             val serious = threats.any { it.ty <= 14 && weight(it) >= 2 }
             if (serious && st.elixir < 9) return null
@@ -406,7 +412,44 @@ object CrDeckPlan {
         }
     }
 
-    private fun defend(st: CrState, playable: List<Int>, threats: List<CrDet>, brain: CrBrain?, cycle: CycleInfo): CrPlay? {
+    /** The king tower wakes up when it is hit or when a princess tower falls; its bar shows only after that. */
+    private fun kingActivated(st: CrState): Boolean =
+        (st.towers["ally_king"] ?: -1f) >= 0f ||
+            (st.towers["left_ally_princess"] ?: -1f) == 0f ||
+            (st.towers["right_ally_princess"] ?: -1f) == 0f
+
+    /**
+     * Where a Tornado drags [lane] toward our king tower: the centre must be near the king (so the pulled units end
+     * inside its range) and cover the attackers (radius about 5.5, 4.8 used for reading noise). Returns
+     * (tile x, tile y, units covered, their weight) or null when it would not catch a tank or at least two units.
+     */
+    private fun kingPullSpot(lane: List<CrDet>): IntArray? {
+        var best: IntArray? = null
+        var bestScore = 0f
+        for (cx in 6..12) for (cy in 4..10) {
+            val kd = Math.hypot((cx - 9).toDouble(), (cy - 2.5).toDouble()).toFloat()
+            if (kd > 5.5f) continue
+            var n = 0
+            var v = 0
+            for (u in lane) {
+                // Detected units sit 2 tiles higher than they really stand.
+                val d = Math.hypot((u.tx - cx).toDouble(), (u.ty - 2 - cy).toDouble())
+                if (d <= 4.8) {
+                    n++
+                    v += weight(u)
+                }
+            }
+            if (n == 0 || !(n >= 2 || v >= 3)) continue
+            val sc = v - 0.15f * kd
+            if (sc > bestScore) {
+                bestScore = sc
+                best = intArrayOf(cx, cy, n, v)
+            }
+        }
+        return best
+    }
+
+    private fun defend(st: CrState, playable: List<Int>, threats: List<CrDet>, brain: CrBrain?, cycle: CycleInfo, relax: Boolean): CrPlay? {
         var left = 0
         var right = 0
         for (t in threats) {
@@ -454,7 +497,9 @@ object CrDeckPlan {
         }
         val covered = !panic && !critical && ownValue > 0f && ownValue >= threatElixir * 0.9f
         var best: CrPlay? = null
-        var bestScore = if (panic || critical) 2.5f else DEFENCE_MIN_SCORE
+        var bestScore = if (relax) 1.0f else if (panic || critical) 2.5f else DEFENCE_MIN_SCORE
+        val kingAsleep = !kingActivated(st)
+        val kingPull = if (kingAsleep) kingPullSpot(lane) else null
         for (i in playable) {
             val c = st.hand[i] ?: continue
             val ev = st.handArt.getOrNull(i)?.endsWith("_ev1") == true
@@ -465,7 +510,7 @@ object CrDeckPlan {
             when (c.name) {
                 "bowler", "baby_dragon", "witch", "mother_witch", "goblin_hut" -> {
                     val mu = brain?.matchup(c.name, lane, m) ?: fallbackMatchup(c.name, lane)
-                    if (mu >= 0.45f) {
+                    if (mu >= (if (relax) 0.25f else 0.45f)) {
                         score = 6f * Math.min(mu, 2.5f)
                         // Do not pay far more than the attack is worth.
                         if (!panic) score -= Math.max(0f, c.cost - (threatElixir + 1.5f)) * 0.8f
@@ -503,7 +548,13 @@ object CrDeckPlan {
                     tx = swarmClump.cx
                     ty = swarmClump.cy - 2
                 }
-                "tornado" -> if (bigGroup != null && bigGroup.count >= 3 && bigGroup.value >= 6) {
+                "tornado" -> if (kingPull != null) {
+                    // The king tower is still asleep: drag the attackers into its range so it wakes up and shoots them.
+                    score = 9.5f + 0.3f * kingPull[3]
+                    spell = true
+                    tx = kingPull[0]
+                    ty = kingPull[1]
+                } else if (bigGroup != null && bigGroup.count >= 3 && bigGroup.value >= 6) {
                     score = 4.5f + 0.4f * (bigGroup.count - 3)
                     // With a Bowler or Baby Dragon already on the field the pulled units die faster.
                     if (st.allies.any { (it.unit.name == "bowler" || it.unit.name == "baby_dragon") && it.ty <= 14 }) score += 2f
@@ -523,7 +574,7 @@ object CrDeckPlan {
                 else -> {}   // Electro Giant is never used to defend
             }
             if (score <= bestScore) continue
-            if (covered && !spell) continue
+            if (covered && !spell && !relax) continue
             val note = "دفاع " + c.name
             val p = if (spell) CrPlay(i, tx.coerceIn(0, 17), ty.coerceIn(0, 31), note) else place(i, tx, ty, note)
             if (p != null) {
@@ -782,7 +833,7 @@ object CrDeckPlan {
      * before double elixir. Does nothing otherwise, so elixir is saved for the defence.
      */
     private fun bank(st: CrState, idx: Map<String, Int>, underThreat: Boolean): CrPlay? {
-        if (st.elixir < 10 || underThreat) return null
+        if (st.elixir < 9 || underThreat) return null
         val hut = idx["goblin_hut"]
         if (hut != null && st.allies.none { it.unit.name == "goblin_hut" } &&
             st.opponentCards.none { it in fastCards || it in tanks }
