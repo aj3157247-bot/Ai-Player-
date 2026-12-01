@@ -246,9 +246,9 @@ class AutoTouchService : AccessibilityService() {
             return instance?.plainTap(x, y) ?: false
         }
 
-        fun tvSwipe(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        fun tvSwipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long = 380L): Boolean {
             if (CrMode.current != CrRunMode.LEARN_VIDEO) return false
-            return instance?.plainSwipe(x1, y1, x2, y2, 380L) ?: false
+            return instance?.plainSwipe(x1, y1, x2, y2, ms) ?: false
         }
 
         fun tvBack(): Boolean {

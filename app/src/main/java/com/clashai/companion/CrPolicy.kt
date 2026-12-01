@@ -15,6 +15,7 @@ class CrPolicy(private val data: CrData) {
         "goblin_giant", "giant_skeleton", "elixir_golem", "rune_giant"
     )
     private val fastThreats = setOf("wall_breaker", "hog", "hog_rider", "balloon", "ram_rider", "battle_ram", "royal_hog", "miner", "goblin_drill", "skeleton_barrel")
+    private val slowTanks = setOf("golem", "lava_hound", "giant", "goblin_giant", "giant_skeleton", "electro_giant", "pekka", "rune_giant")
     private val winCons = tanks + setOf("hog_rider", "hog", "balloon", "ram_rider", "battle_ram", "royal_hogs", "royal_hog", "prince", "dark_prince", "miner", "wall_breakers", "goblin_drill", "goblin_barrel", "graveyard", "mortar", "x_bow", "skeleton_barrel")
     private val swarm = setOf(
         "skeleton", "bat", "goblin", "spear_goblin", "ice_spirit", "fire_spirit", "electro_spirit",
@@ -198,7 +199,11 @@ class CrPolicy(private val data: CrData) {
             (if (opening || dbl || enemyElixir <= 3.5f) 0 else (opp?.profile?.reserveBonus ?: 0))
         val lh = st.towers["left_enemy_princess"] ?: -1f
         val rh = st.towers["right_enemy_princess"] ?: -1f
+        val heavyL = enemies.any { it.tx < 9 && it.unit.name in tanks }
+        val heavyR = enemies.any { it.tx >= 9 && it.unit.name in tanks }
         val leftWeak = when {
+            // Never push into the lane where a heavy enemy unit (a Pekka, a Golem...) already stands.
+            heavyL != heavyR -> heavyR
             lh == 0f -> false
             rh == 0f -> true
             // The lane where they have just put their cards is busy: push the other one.
@@ -219,7 +224,9 @@ class CrPolicy(private val data: CrData) {
                             (st.hand[pick]!!.cost.toFloat() + CrLearning.preference(st.hand[pick]!!.name, "attack", st.ownDeck)))) pick = i
                 }
                 if (pick >= 0) {
-                    val p = nearestPlaceable(laneX, 14)
+                    // Slow tanks start behind the princess tower; fast win conditions go to the bridge.
+                    val slow = st.hand[pick]!!.name in slowTanks
+                    val p = nearestPlaceable(laneX, if (slow) 3 else 14)
                     if (p != null) return CrPlay(pick, p[0], p[1], "حمله " + st.hand[pick]!!.name)
                 }
                 // Barrel and similar cards go on the tower itself.

@@ -503,7 +503,7 @@ class CrVision(ctx: Context) {
                 stickyStart[pos] = 0L
                 continue
             }
-            if (nowMs < holdBlockedUntil) continue
+            if (nowMs < holdBlockedUntil || CrMode.learning) continue
             val lastKey = lastCards[pos] ?: continue
             if (lastKey in used) continue
             val mine = cands.firstOrNull { it.pos == pos && it.key == lastKey } ?: continue

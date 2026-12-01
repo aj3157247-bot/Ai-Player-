@@ -682,6 +682,44 @@ class CrBrain(ctx: Context) {
     }
 
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
+    /** Slow tanks: they must start behind our towers and walk up with support, never at the bridge. */
+    private val slowTankNames = setOf("golem", "lava_hound", "giant", "goblin_giant", "giant_skeleton", "electro_giant", "pekka", "rune_giant")
+
+    /** True when a slow tank should go down the left lane: the lane where they have no heavy unit and the weaker tower. */
+    private fun tankLaneLeft(st: CrState, opp: OppContext?): Boolean {
+        val heavyL = st.enemies.any { it.tx < 9 && (it.unit.name in slowTankNames || it.unit.name == "mega_knight") }
+        val heavyR = st.enemies.any { it.tx >= 9 && (it.unit.name in slowTankNames || it.unit.name == "mega_knight") }
+        if (heavyL != heavyR) return heavyR
+        val lh = st.towers["left_enemy_princess"] ?: -1f
+        val rh = st.towers["right_enemy_princess"] ?: -1f
+        if (lh == 0f && rh != 0f) return false
+        if (rh == 0f && lh != 0f) return true
+        if (opp != null && Math.abs(opp.busy(true) - opp.busy(false)) >= 2f) return opp.busy(true) < opp.busy(false)
+        if (lh >= 0f && rh >= 0f && lh != rh) return lh < rh
+        return true
+    }
+
+    /**
+     * The tank plan: a Golem / Lava Hound / Giant is played behind the princess tower, at the full elixir it needs
+     * plus one (or at once in double elixir or when they are empty), and only after we have seen what they play.
+     */
+    private fun tankPlan(st: CrState, ply: List<Int>, punish: Boolean, dbl: Boolean, opp: OppContext?, tiles: Set<Int>): CrPlay? {
+        var pick = -1
+        for (i in ply) {
+            val c = st.hand[i] ?: continue
+            if (c.name !in slowTankNames) continue
+            if (pick < 0 || c.cost > st.hand[pick]!!.cost) pick = i
+        }
+        if (pick < 0) return null
+        val c = st.hand[pick]!!
+        if (st.elixir < c.cost + (if (dbl || punish) 0 else 1)) return null
+        val scouted = (opp?.cycle?.knownCount ?: 0) >= 2 || punish || dbl || st.timeLeft in 0..120
+        if (!scouted) return null
+        val left = tankLaneLeft(st, opp)
+        val t = nearestTile(if (left) 3 else 14, 3, tiles) ?: return null
+        return CrPlay(pick, t[0], t[1], "حمله مغز " + c.name + " (پشت تاور)")
+    }
+
     fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f, opp: OppContext? = null): CrPlay? {
         lastExplain = ""
         val ply = ArrayList<Int>()
@@ -712,12 +750,20 @@ class CrBrain(ctx: Context) {
         val tiles = CrActions.placeableTiles(st)
         val tileSet = HashSet<Int>()
         for (t in tiles) tileSet.add(t[1] * 18 + t[0])
+        if (!threat) {
+            val tank = tankPlan(st, ply, punish, dbl, opp, tileSet)
+            if (tank != null) {
+                lastExplain = "مغز: تانک از پشت تاور"
+                return tank
+            }
+        }
         var best: CrPlay? = null
         var bestNet = 0f
         var bestNote = ""
         for (i in ply) {
             val card = st.hand[i]!!
             val info = cards[card.name]!!
+            val slowTank = card.name in slowTankNames
             val mu = if (info.type != "spell" && group.isNotEmpty()) matchup(card.name, group, m) else 1f
             val hold = if (threat) 0f else holdPenalty(card.name, st)
             val judged = opp != null && !threat && info.type != "spell"
@@ -786,6 +832,7 @@ class CrBrain(ctx: Context) {
             }
             for (p in cand) {
                 if (!seenKeys.add(p[1] * 18 + p[0])) continue   // each place is simulated once
+                if (slowTank && !threat && p[1] > 5) continue     // a slow tank never starts at the bridge
                 val w = copy(base)
                 if (!spawnCard(w, card.name, p[0] + 0.5f, p[1] + 0.5f, m)) continue
                 run(w, 8f, m)

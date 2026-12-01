@@ -18,6 +18,7 @@ object CrTvNavigator {
     private const val START_TIMEOUT_MS = 9000L   // how long to wait for a replay to start after Watch
     private const val NO_LIST_BACK_MS = 25000L   // no list and no OK for this long: go back once
     private const val MAX_SCROLLS_WITHOUT_NEW = 3
+    private const val MAX_TOTAL_SCROLLS = 40
     private const val MAX_LEAGUE_SWITCHES_WITHOUT_NEW = 2
     private const val SIG_W = 24
     private const val SIG_H = 8
@@ -44,6 +45,10 @@ object CrTvNavigator {
     private var scrollsWithoutNew = 0
     private var switchesWithoutNew = 0
     private var finished = false
+    /** The rows seen just before the last scroll: if they look the same after it, the list did not move. */
+    private var lastScrollRows: List<IntArray>? = null
+    private var totalScrolls = 0
+    private val persisted = HashSet<Int>()
 
     fun init(ctx: Context) {
         if (loaded) return
@@ -51,7 +56,7 @@ object CrTvNavigator {
         val f = File(ctx.applicationContext.filesDir, FILE)
         file = f
         try {
-            if (f.exists()) f.forEachLine { line -> parse(line)?.let { seen.add(it) } }
+            if (f.exists()) f.forEachLine { line -> parse(line)?.let { seen.add(it); persisted.add(it.contentHashCode()) } }
         } catch (_: Exception) {
         }
     }
@@ -73,14 +78,17 @@ object CrTvNavigator {
         scrollsWithoutNew = 0
         switchesWithoutNew = 0
         finished = false
+        lastScrollRows = null
+        totalScrolls = 0
     }
 
     fun watchedCount(): Int = seen.size
     fun isFinished(): Boolean = finished
 
+    /** In the list of watched replays at once (so it is never pressed twice) and in the file for the next run. */
     private fun remember(sig: IntArray) {
-        if (isSeen(sig)) return
-        seen.add(sig)
+        if (!isSeen(sig)) seen.add(sig)
+        if (!persisted.add(sig.contentHashCode())) return
         try {
             file?.appendText(sig.joinToString(",") + "\n")
         } catch (_: Exception) {
@@ -122,7 +130,7 @@ object CrTvNavigator {
             val key = p.contentHashCode()
             val fails = (failCounts[key] ?: 0) + 1
             failCounts[key] = fails
-            if (fails >= 2) remember(p)   // it never starts: skip it for good
+            if (fails >= 2) remember(p) else seen.remove(p)   // one more try, then skip it for good
             AdviceLog.info("TV Royale: ویدئو شروع نشد (تلاش $fails)")
         }
 
@@ -144,24 +152,38 @@ object CrTvNavigator {
         if (fresh != null) {
             scrollsWithoutNew = 0
             switchesWithoutNew = 0
+            lastScrollRows = null
+            totalScrolls = 0
             pendingSig = fresh.sig
             pendingSince = now
+            seen.add(fresh.sig)   // never pressed again, whatever happens next
             press(fresh.x, fresh.y, now)
             AdviceLog.info("TV Royale: تماشای ویدئوی تازه (شمارهٔ ${seen.size + 1})")
             return
         }
 
-        // 4) Everything on screen was watched: scroll for more.
-        if (scrollsWithoutNew < MAX_SCROLLS_WITHOUT_NEW) {
-            scrollsWithoutNew++
+        // 4) Everything on screen was watched: scroll for more. Only a scroll that left the list unchanged counts
+        // as a failure (the end of the list, or a swipe the game ignored); a list that moved is simply scrolled on.
+        val before = lastScrollRows
+        if (before != null && sameRows(rows, before)) scrollsWithoutNew++ else scrollsWithoutNew = 0
+        if (scrollsWithoutNew < MAX_SCROLLS_WITHOUT_NEW && totalScrolls < MAX_TOTAL_SCROLLS) {
+            lastScrollRows = rows.map { it.sig }
+            totalScrolls++
             lastActionAt = now
-            AutoTouchService.tvSwipe(0.5f, 0.78f, 0.5f, 0.36f)
-            AdviceLog.info("TV Royale: ورق زدن لیست برای ویدئوهای تازه")
+            // A slow drag from the left side (away from the buttons) first, then a longer drag, then a quick fling.
+            when (scrollsWithoutNew) {
+                0 -> AutoTouchService.tvSwipe(0.25f, 0.72f, 0.25f, 0.42f, 1000L)
+                1 -> AutoTouchService.tvSwipe(0.20f, 0.75f, 0.20f, 0.38f, 1500L)
+                else -> AutoTouchService.tvSwipe(0.50f, 0.78f, 0.50f, 0.36f, 380L)
+            }
+            AdviceLog.info("TV Royale: ورق زدن لیست برای ویدئوهای تازه ($totalScrolls)")
             return
         }
 
         // 5) The list of this league is finished: go to the next league.
         scrollsWithoutNew = 0
+        lastScrollRows = null
+        totalScrolls = 0
         if (switchesWithoutNew >= MAX_LEAGUE_SWITCHES_WITHOUT_NEW) {
             finished = true
             AdviceLog.info("TV Royale: همهٔ ویدئوهای تازه تمام شد")
@@ -178,6 +200,12 @@ object CrTvNavigator {
     }
 
     private fun isSeen(sig: IntArray): Boolean = seen.any { diff(it, sig) < SAME_DIFF }
+
+    private fun sameRows(now: List<Row>, before: List<IntArray>): Boolean {
+        if (now.size != before.size) return false
+        for (i in now.indices) if (diff(now[i].sig, before[i]) >= SAME_DIFF) return false
+        return true
+    }
 
     private fun diff(a: IntArray, b: IntArray): Float {
         var s = 0L

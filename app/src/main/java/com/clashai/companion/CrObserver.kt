@@ -33,6 +33,51 @@ object CrObserver {
     private var lastBirthAt = HashMap<Boolean, Double>()
     private var unitCard: HashMap<String, CrCard?>? = null
 
+    // What each hand slot showed the last time it was readable. After a play the slot is empty for a moment
+    // (the new card is still sliding in), so comparing two neighbouring frames never saw the play.
+    private val slotArt = Array(4) { "" }
+    private val slotCard = arrayOfNulls<CrCard>(4)
+    private val slotState = arrayOfNulls<CrState>(4)
+    private val slotGoneAt = DoubleArray(4)
+
+    private fun resetSlots() {
+        for (i in 0..3) {
+            slotArt[i] = ""
+            slotCard[i] = null
+            slotState[i] = null
+            slotGoneAt[i] = 0.0
+        }
+    }
+
+    private fun detectSlotPlays(st: CrState, t: Double, source: Int) {
+        for (i in 0..3) {
+            val ca = st.handArt[i]
+            if (ca.isBlank()) {
+                // The card of this slot has just gone: remember when.
+                if (slotArt[i].isNotBlank() && slotGoneAt[i] == 0.0) slotGoneAt[i] = t
+                continue
+            }
+            val pa = slotArt[i]
+            val before = slotState[i]
+            val card = slotCard[i]
+            if (pa.isNotBlank() && pa != ca && card != null && before != null && pending == null && !st.handArt.contains(pa)) {
+                val nx = before.next
+                val refill = nx != null && st.hand[i] != null && st.hand[i]!!.name == nx.name
+                val dropped = before.elixir >= 0 && st.elixir >= 0 && st.elixir <= before.elixir - Math.max(1, card.cost - 1)
+                if ((refill || dropped) && !(card.name == lastPlayCard && t - lastPlayAt < 1.5)) {
+                    val playedAt = if (slotGoneAt[i] > 0.0) slotGoneAt[i] else t
+                    lastPlayCard = card.name
+                    lastPlayAt = t
+                    pending = Pending(card, playedAt, featuresOf(before, true), source)
+                }
+            }
+            slotArt[i] = ca
+            slotCard[i] = st.hand[i]
+            slotState[i] = st
+            slotGoneAt[i] = 0.0
+        }
+    }
+
     /** The battle around a play, to judge its effect afterwards. */
     private class Snap(val enemyTowers: Float, val ownTowers: Float, val threats: Int)
 
@@ -174,12 +219,13 @@ object CrObserver {
             used.clear()
             pending = null
             prev = null
+            resetSlots()
             for (tr in st.tracks) used.add(tr.id)
             CrPlayMemory.battleStarted()
         }
         val bottomSource = if (mode == CrRunMode.LEARN_SELF) CrPlayMemory.SRC_SELF else CrPlayMemory.SRC_REPLAY_BOTTOM
         val p = prev
-        if (st.handVisible && p != null && p.handVisible) detectHandPlay(p, st, t, bottomSource)
+        if (st.handVisible) detectSlotPlays(st, t, bottomSource)
         resolvePending(st, t, v.data)
         judge(st, t, false)
         if (!st.handVisible) births(st, t, v.data, true, bottomSource)
@@ -262,6 +308,7 @@ object CrObserver {
         inBattle = false
         pending = null
         prev = null
+        resetSlots()
         v.reset()
     }
 
