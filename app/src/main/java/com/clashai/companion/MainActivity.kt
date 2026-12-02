@@ -86,6 +86,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     val appCtx = androidx.compose.ui.platform.LocalContext.current
     var nightOn by remember { mutableStateOf(CrNightLearner.enabled(appCtx)) }
     var nightText by remember { mutableStateOf(CrNightLearner.summary(appCtx)) }
+    var lessonText by remember { mutableStateOf(CrMistakes.summary()) }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
@@ -95,6 +96,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             useBrain = CrPlayMemory.useBrain
             autoTv = CrPlayMemory.autoTv
             nightText = CrNightLearner.summary(appCtx)
+            lessonText = CrMistakes.summary()
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -208,6 +210,9 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Button(onClick = { CrNightLearner.runNow(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("اجرای آزمایشی همین الان (۸ دقیقه)") }
                         OutlinedButton(onClick = { CrNightLearner.resetTune(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("بازگشت به تنظیمات اولیه") }
                         Text(nightText, style = MaterialTheme.typography.bodySmall)
+                        Text("درس گرفتن از اشتباه: هر حرکت بعد از ۷٫۵ ثانیه داوری می‌شود؛ حرکتی که جواب نداد در همان وضعیت تکرار نمی‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Text(lessonText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { CrMistakes.clear(); lessonText = CrMistakes.summary() }, modifier = Modifier.fillMaxWidth()) { Text("پاک کردن درس‌های اشتباه") }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

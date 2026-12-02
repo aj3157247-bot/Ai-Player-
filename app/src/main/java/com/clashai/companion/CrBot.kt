@@ -20,6 +20,52 @@ object CrBot {
     @Volatile private var inFlightUntil = 0L
     private data class PendingLearning(val card: String, val role: String, val ownDeck: List<String>, val opponentDeck: List<String>, val elixir: Int, val threats: Int)
     @Volatile private var pendingLearning: PendingLearning? = null
+
+    /** A play waiting to be judged a few seconds after it was made (see [CrMistakes]). */
+    private class Judge(val card: CrCard, val key: String, val t0: Long, val threatBefore: Map<String, Int>, val ourBefore: Float, val theirBefore: Float)
+    private val judging = ArrayList<Judge>()
+    @Volatile private var lessonCandidate: Judge? = null
+
+    private fun threatMap(st: CrState): Map<String, Int> {
+        val m = HashMap<String, Int>()
+        for (e in st.enemies) if (e.ty <= 18) m[e.unit.name] = (m[e.unit.name] ?: 0) + 1
+        return m
+    }
+
+    private fun towerSum(st: CrState, ally: Boolean): Float {
+        var s = 0f
+        val names = if (ally) listOf("left_ally_princess", "right_ally_princess", "ally_king") else listOf("left_enemy_princess", "right_enemy_princess", "enemy_king")
+        for (n in names) s += Math.max(st.towers[n] ?: 0f, 0f)
+        return s
+    }
+
+    /** Judge the plays made 7.5 seconds ago: a play that did nothing becomes a lesson. */
+    private fun judgeOutcomes(st: CrState, now: Long) {
+        val due = ArrayList<Judge>()
+        synchronized(judging) {
+            val it = judging.iterator()
+            while (it.hasNext()) {
+                val j = it.next()
+                if (now - j.t0 >= 7500L) {
+                    due.add(j)
+                    it.remove()
+                }
+            }
+        }
+        for (j in due) {
+            val nowThreat = threatMap(st)
+            var killed = 0
+            for ((n, c) in j.threatBefore) killed += Math.max(0, c - (nowThreat[n] ?: 0))
+            var alive = 0
+            for (a in st.allies) if (a.unit.name in j.card.units) alive++
+            val ourLoss = Math.max(0f, j.ourBefore - towerSum(st, true))
+            val theirLoss = Math.max(0f, j.theirBefore - towerSum(st, false))
+            val defense = j.threatBefore.isNotEmpty()
+            val failed = if (defense) (killed == 0 && (ourLoss >= 150f || alive == 0)) else (alive == 0 && theirLoss < 100f)
+            CrMistakes.record(j.key, failed)
+            if (failed) AdviceLog.info("درس: ${j.card.name} در این وضعیت جواب نداد؛ تکرار نمی‌شود")
+        }
+    }
     private var noPlayUntil = 0L
     private var lastHandSig = ""
     private var lastElixir = 0
@@ -50,6 +96,7 @@ object CrBot {
         val ctx = AiSettings.appContext ?: return null
         CrLearning.init(ctx)
         CrPlayMemory.init(ctx)
+        CrMistakes.init(ctx)
         val now = System.currentTimeMillis()
         // The play gesture (card + tile) is released by the Accessibility callback.
         if (now < inFlightUntil) return GameAction.Wait
@@ -81,12 +128,14 @@ object CrBot {
         lastInBattle = st.inBattle
         if (!st.inBattle) {
             if (wasInBattle) { vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false }
+            synchronized(judging) { judging.clear() }
             return null
         }
         wasInBattle = true
         // A new battle starts without a non-battle frame in between: the timer jumps up.
         if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); ownPlays.clear() }
         prevTimeLeft = st.timeLeft
+        judgeOutcomes(st, now)
         val enemyElixir = oppElixir.update(st, vv.data, now)
         // Who the opponent is: deck style, favourite lane, cycle (which cards are in their hand) and the card they
         // are most likely to play next. A failure here only costs the prediction, never the play.
@@ -148,6 +197,17 @@ object CrBot {
             AdviceLog.info("$head | کارت انتخابی هنوز آماده نیست")
             return GameAction.Wait
         }
+        // Lessons: never answer flying units with a card that cannot hit the air, and never repeat a play that failed
+        // before in the same situation.
+        val lessonKey = CrMistakes.keyFor(chosenCard.name, st, play.ty)
+        if (!chosenCard.anywhere && CrMistakes.airOnlyThreat(st) && !CrMistakes.canHitAir(vv.data, chosenCard)) {
+            AdviceLog.info("$head | ${chosenCard.name} به هوایی‌ها نمی‌زند؛ حرکت رد شد")
+            return GameAction.Wait
+        }
+        if (CrMistakes.penalty(lessonKey) >= 6f) {
+            AdviceLog.info("$head | ${chosenCard.name} در این وضعیت قبلاً شکست خورده؛ حرکت رد شد")
+            return GameAction.Wait
+        }
         val card = CrGeo.handCenter(play.handIndex, frame.width, frame.height)
         val tile = CrGeo.tileCenter(play.tx, play.ty, frame.width, frame.height)
         if (card.any { !it.isFinite() || it !in 0.02f..0.98f } || tile.any { !it.isFinite() || it !in 0.02f..0.98f }) {
@@ -157,6 +217,7 @@ object CrBot {
         lastHandSig = sig
         lastElixir = st.elixir
         val role = if (play.note.contains("دفاع")) "defense" else if (play.note.contains("حمله") || play.note.contains("پشتیبان")) "attack" else "cycle"
+        lessonCandidate = if (chosenCard.anywhere) null else Judge(chosenCard, lessonKey, now, threatMap(st), towerSum(st, true), towerSum(st, false))
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         noPlayUntil = now + 900L
         inFlightUntil = now + 600L
@@ -208,6 +269,9 @@ object CrBot {
         val pending = pendingLearning
         pendingLearning = null
         inFlightUntil = 0L
+        val lesson = lessonCandidate
+        lessonCandidate = null
+        if (success && lesson != null) synchronized(judging) { judging.add(Judge(lesson.card, lesson.key, System.currentTimeMillis(), lesson.threatBefore, lesson.ourBefore, lesson.theirBefore)) }
         if (success && pending != null) {
             ownPlays.add(pending.card)
             CrLearning.recordMove(pending.card, pending.role, pending.ownDeck, pending.opponentDeck, pending.elixir, pending.threats)

@@ -637,6 +637,7 @@ class CrBrain(ctx: Context) {
         for (i in ply) {
             val card = st.hand[i] ?: continue
             val info = cards[card.name] ?: continue
+            if (info.type != "spell" && group.all { it.unit.air } && !canHitAir(card.name)) continue
             var mu: Float
             var tile: IntArray?
             if (info.type == "spell") {
@@ -655,6 +656,7 @@ class CrBrain(ctx: Context) {
                 tile = defenseTile(card.name, info, group, tiles)
             }
             val t = tile ?: continue
+            if (CrMistakes.penalty(CrMistakes.keyFor(card.name, st, t[1])) >= 3f) continue
             if (mu > bestMu) {
                 bestMu = mu
                 best = CrPlay(i, t[0], t[1], "دفاع " + card.name)
@@ -790,6 +792,8 @@ class CrBrain(ctx: Context) {
         for (i in ply) {
             val card = st.hand[i]!!
             val info = cards[card.name]!!
+            // Flying attackers and a card that cannot hit the air: never.
+            if (group.isNotEmpty() && info.type != "spell" && group.all { it.unit.air } && !canHitAir(card.name)) continue
             val slowTank = card.name in slowTankNames
             val mu = if (info.type != "spell" && group.isNotEmpty()) matchup(card.name, group, m) else 1f
             val hold = if (threat) 0f else holdPenalty(card.name, st)
@@ -871,6 +875,8 @@ class CrBrain(ctx: Context) {
                     if (mu < 0.25f) net -= 2f
                 }
                 net -= hold * tune.holdWeight
+                // A play of this kind failed in this situation before: it costs what the lesson says.
+                net -= CrMistakes.penalty(CrMistakes.keyFor(card.name, st, p[1]))
                 // The learned tendencies: where to put things, when to cast, how bold to be.
                 if (threat) {
                     net += tune.defenseBonus
