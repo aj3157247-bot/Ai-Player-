@@ -30,6 +30,24 @@ class CrBrain(ctx: Context) {
     /** The numbers that steer the decisions; the night learning (self-play) improves them. */
     @Volatile var tune: BrainTune = BrainTune.load(ctx)
 
+    // The live bot picks up new numbers from the night learning without a restart (checked every 30 seconds).
+    private val appCtx: Context = ctx.applicationContext
+    @Volatile var autoReloadTune = true
+    private var tuneCheckedAt = 0L
+    private var tuneStamp = BrainTune.stamp(ctx)
+
+    private fun maybeReloadTune() {
+        if (!autoReloadTune) return
+        val now = System.currentTimeMillis()
+        if (now - tuneCheckedAt < 30_000L) return
+        tuneCheckedAt = now
+        val stamp = BrainTune.stamp(appCtx)
+        if (stamp != tuneStamp) {
+            tuneStamp = stamp
+            tune = BrainTune.load(appCtx)
+        }
+    }
+
     init {
         val uo = JSONObject(ctx.assets.open("crbot/sim_units.json").use { String(it.readBytes(), Charsets.UTF_8) })
         val keys = uo.keys()
@@ -725,6 +743,7 @@ class CrBrain(ctx: Context) {
 
     fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f, opp: OppContext? = null): CrPlay? {
         lastExplain = ""
+        maybeReloadTune()
         val ply = ArrayList<Int>()
         for (i in 0..3) {
             val c = st.hand[i] ?: continue
@@ -738,7 +757,7 @@ class CrBrain(ctx: Context) {
         val group: List<CrDet> = if (threat) mainGroup(threats) else emptyList()
         val dbl = st.overtime || (st.timeLeft in 0..60)
         // An opponent who has just spent his elixir cannot answer: punish him sooner.
-        val punish = enemyElixir <= 3.5f
+        val punish = enemyElixir <= tune.punishAt
         // A cycle or air deck can answer fast: keep one more elixir back unless they are empty or it is double elixir.
         val reserve = (if (dbl) tune.reserveDouble else if (punish) tune.reservePunish else tune.reserveSingle) +
             (if (dbl || punish) 0f else (opp?.profile?.reserveBonus ?: 0).toFloat())
@@ -761,6 +780,10 @@ class CrBrain(ctx: Context) {
                 return tank
             }
         }
+        // Towers up or down: positive when we are ahead.
+        var lead = 0
+        for (n in listOf("left_enemy_princess", "right_enemy_princess")) if (st.towers[n] == 0f) lead++
+        for (n in listOf("left_ally_princess", "right_ally_princess")) if (st.towers[n] == 0f) lead--
         var best: CrPlay? = null
         var bestNet = 0f
         var bestNote = ""
@@ -848,6 +871,26 @@ class CrBrain(ctx: Context) {
                     if (mu < 0.25f) net -= 2f
                 }
                 net -= hold * tune.holdWeight
+                // The learned tendencies: where to put things, when to cast, how bold to be.
+                if (threat) {
+                    net += tune.defenseBonus
+                } else {
+                    if (info.type == "spell") {
+                        net += tune.spellBias
+                    } else {
+                        if (p[1] <= 6) net += tune.backBonus
+                        if (p[1] >= 12) net += tune.bridgeBonus
+                        for (a in st.allies) {
+                            if (a.unit.building || a.ty !in 3..17) continue
+                            if (Math.abs(a.tx - p[0]) <= 1 && p[1] >= a.ty - 4 && p[1] <= a.ty - 2) {
+                                net += tune.supportBonus
+                                break
+                            }
+                        }
+                    }
+                    if (dbl) net += tune.dblAggro
+                    if (lead > 0) net -= tune.leadCaution * lead else if (lead < 0) net += tune.catchUp * (-lead)
+                }
                 if (judged) {
                     // Their probable answers and the answer we would be left without are part of the price.
                     net -= tune.counterWeight * (opp?.profile?.counterWeight ?: 1f) * risk * Math.min(card.cost, 6) / 5f

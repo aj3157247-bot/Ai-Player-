@@ -99,6 +99,7 @@ object CrBot {
             if (c == null) "?" else c.name + "(" + c.cost + ")" + (if (st.handArt.getOrNull(i)?.endsWith("_ev1") == true) " EVO" else "") + (if (st.ready[i]) "✓" else "")
         }
         val own = if (st.ownDeck.isEmpty()) "" else " | دک خودی: " + st.ownDeck.take(8).joinToString(",")
+        CrNightLearner.rememberDeck(ctx, st.ownDeck)
         val opp = if (st.opponentCards.isEmpty()) "" else " | حریف: " + st.opponentCards.joinToString(",")
         val unk = if (vv.unknownNote.isEmpty()) "" else " | ناشناس: " + vv.unknownNote
         val deckMode = CrDeckPlan.matches(st)

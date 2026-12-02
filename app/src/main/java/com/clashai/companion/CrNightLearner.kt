@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The numbers that steer the tactical brain. The night learning plays the brain against a slightly changed copy of
- * itself in the simulator and keeps the changes that win.
+ * itself in the simulator and keeps the changes that win. Every number is used by the live bot at once.
  */
 class BrainTune(
     var reserveSingle: Float = 6f,
@@ -30,11 +30,30 @@ class BrainTune(
     var counterWeight: Float = 0.9f,
     var counterGain: Float = 1.8f,
     var holdWeight: Float = 1f,
-    var tankExtra: Float = 1f
+    var tankExtra: Float = 1f,
+    /** The opponent counts as empty (punish him) at or below this much elixir. */
+    var punishAt: Float = 3.5f,
+    /** Bonus for a troop put behind our towers. */
+    var backBonus: Float = 0f,
+    /** Bonus for a troop put at the bridge. */
+    var bridgeBonus: Float = 0f,
+    /** Bonus for a troop put right behind our own advancing units. */
+    var supportBonus: Float = 0f,
+    /** Willingness to cast a spell (plus: sooner). */
+    var spellBias: Float = 0f,
+    /** Willingness to answer an attack (plus: answers sooner and with more). */
+    var defenseBonus: Float = 0f,
+    /** Extra boldness in double elixir. */
+    var dblAggro: Float = 0f,
+    /** How much to calm down for each tower we are ahead by. */
+    var leadCaution: Float = 0f,
+    /** How much to press for each tower we are behind by. */
+    var catchUp: Float = 0f
 ) {
     fun toArray(): FloatArray = floatArrayOf(
-        reserveSingle, reserveDouble, reservePunish, needSingle, needPunish,
-        needThreat, counterWeight, counterGain, holdWeight, tankExtra
+        reserveSingle, reserveDouble, reservePunish, needSingle, needPunish, needThreat, counterWeight, counterGain,
+        holdWeight, tankExtra, punishAt, backBonus, bridgeBonus, supportBonus, spellBias, defenseBonus, dblAggro,
+        leadCaution, catchUp
     )
 
     /** A copy with some numbers moved a little (a random step of [sigma] of each number's range). */
@@ -42,7 +61,7 @@ class BrainTune(
         val a = toArray()
         var changed = false
         for (i in a.indices) {
-            if (rng.nextFloat() < 0.4f) {
+            if (rng.nextFloat() < 0.3f) {
                 a[i] = (a[i] + rng.nextGaussian().toFloat() * sigma * (HI[i] - LO[i])).coerceIn(LO[i], HI[i])
                 changed = true
             }
@@ -54,17 +73,45 @@ class BrainTune(
         return fromArray(a)
     }
 
+    /** What the night learning changed, in words (up to five numbers, the biggest changes first). */
+    fun describeChanges(): String {
+        val a = toArray()
+        val d = BrainTune().toArray()
+        val rows = ArrayList<Pair<Float, String>>()
+        for (i in a.indices) {
+            val change = Math.abs(a[i] - d[i]) / (HI[i] - LO[i])
+            if (change >= 0.02f) rows.add(Pair(change, LABELS[i] + " " + "%.1f".format(a[i]) + " (قبلاً " + "%.1f".format(d[i]) + ")"))
+        }
+        rows.sortByDescending { it.first }
+        return rows.take(5).joinToString(" | ") { it.second }
+    }
+
     companion object {
         private const val FILE = "brain_tune.json"
         private val KEYS = arrayOf(
-            "reserveSingle", "reserveDouble", "reservePunish", "needSingle", "needPunish",
-            "needThreat", "counterWeight", "counterGain", "holdWeight", "tankExtra"
+            "reserveSingle", "reserveDouble", "reservePunish", "needSingle", "needPunish", "needThreat", "counterWeight",
+            "counterGain", "holdWeight", "tankExtra", "punishAt", "backBonus", "bridgeBonus", "supportBonus", "spellBias",
+            "defenseBonus", "dblAggro", "leadCaution", "catchUp"
         )
-        private val LO = floatArrayOf(2f, 1f, 2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
-        private val HI = floatArrayOf(9f, 8f, 9f, 2.5f, 2.5f, 1.5f, 3f, 4f, 3f, 3f)
+        private val LABELS = arrayOf(
+            "اکسیر نگه‌داشته (عادی)", "اکسیر نگه‌داشته (دوبرابر)", "اکسیر نگه‌داشته (حریف خالی)", "سخت‌گیری حمله", "سخت‌گیری حمله (حریف خالی)",
+            "سخت‌گیری دفاع", "وزن ترس از جواب حریف", "ارزش برتری در مقابله", "وزن نگه‌داشتن کارت ضدهوا", "اکسیر اضافهٔ تانک",
+            "حد خالی‌بودن حریف", "جای پشت تاور", "جای پل", "جای پشت واحدهای خودی", "تمایل به طلسم", "تمایل به دفاع",
+            "جسارت در اکسیر دوبرابر", "احتیاط هنگام برتری", "فشار هنگام عقب‌بودن"
+        )
+        private val LO = floatArrayOf(2f, 1f, 2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 2f, -2f, -2f, -1.5f, -1.5f, -1.5f, -1f, 0f, 0f)
+        private val HI = floatArrayOf(9f, 8f, 9f, 2.5f, 2.5f, 1.5f, 3f, 4f, 3f, 3f, 6f, 2f, 2f, 2.5f, 1.5f, 2.5f, 2f, 2f, 2f)
 
-        fun fromArray(a: FloatArray): BrainTune =
-            BrainTune(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])
+        fun fromArray(a: FloatArray): BrainTune = BrainTune(
+            a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12], a[13], a[14], a[15], a[16], a[17], a[18]
+        )
+
+        /** When the saved numbers last changed (0: none saved); the live bot reloads them when this moves. */
+        fun stamp(ctx: Context): Long = try {
+            File(ctx.applicationContext.filesDir, FILE).lastModified()
+        } catch (_: Throwable) {
+            0L
+        }
 
         fun load(ctx: Context): BrainTune {
             try {
@@ -88,7 +135,9 @@ class BrainTune(
                 val dir = ctx.applicationContext.filesDir
                 val tmp = File(dir, "$FILE.tmp")
                 tmp.writeText(o.toString())
-                tmp.renameTo(File(dir, FILE))
+                val dst = File(dir, FILE)
+                if (dst.exists()) dst.delete()
+                tmp.renameTo(dst)
             } catch (_: Throwable) {
             }
         }
@@ -116,6 +165,25 @@ object CrNightLearner {
     private fun prefs(ctx: Context): SharedPreferences = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", false)
+
+    @Volatile private var lastDeckKey = ""
+
+    /** The eight cards of the deck the bot plays with (read from real battles); the night learning practises with it. */
+    fun rememberDeck(ctx: Context, deck: List<String>) {
+        // The cards read in a battle can be partial (a hero card may not be recognised): five or more are enough.
+        if (deck.size < 5) return
+        val key = deck.take(8).joinToString(",")
+        if (key == lastDeckKey) return
+        lastDeckKey = key
+        prefs(ctx).edit().putString("userDeck", key).apply()
+    }
+
+    private fun userDeck(ctx: Context, pool: List<String>): List<String>? {
+        val raw = prefs(ctx).getString("userDeck", "") ?: ""
+        val names = raw.split(",").filter { it.isNotEmpty() }
+        val known = names.filter { it in pool }
+        return if (known.size < 5) null else known.take(8)
+    }
 
     fun setEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("enabled", on).apply()
@@ -155,6 +223,8 @@ object CrNightLearner {
         sb.append(" | جلسه‌ها: ").append(p.getInt("sessions", 0))
         if (running.get()) sb.append("\n● در حال یادگیری...")
         else if (p.getInt("accepted", 0) > 0) sb.append("\nآخرین بهبود: میانگین ").append("%.2f".format(p.getFloat("lastMean", 0f)))
+        val learned = BrainTune.load(ctx).describeChanges()
+        if (learned.isNotEmpty()) sb.append("\nیادگرفته و در بازی واقعی به کار می‌رود: ").append(learned)
         return sb.toString()
     }
 
@@ -167,14 +237,21 @@ object CrNightLearner {
     /** Plays [pairs] pairs of matches: the changed brain and the champion swap decks and sides. */
     private fun evalPairs(
         chall: CrBrain, champ: CrBrain, data: CrData, pool: List<String>, rng: java.util.Random,
-        pairs: Int, end: Long, stopped: () -> Boolean, ev: Eval, p: SharedPreferences
+        pairs: Int, end: Long, stopped: () -> Boolean, ev: Eval, p: SharedPreferences, mine: List<String>?
     ) {
         for (k in 0 until pairs) {
             if (stopped() || System.currentTimeMillis() > end) {
                 ev.aborted = true
                 return
             }
-            val dA = champ.randomDeck(pool, rng)
+            // In 40% of the pairs one side plays the user's own deck, so what is learned fits the deck that is really used.
+            val random = champ.randomDeck(pool, rng)
+            val dA = if (mine != null && rng.nextFloat() < 0.4f) {
+                // The known cards of the user's deck, the free places filled with random cards.
+                val d = ArrayList<String>(mine)
+                for (c in random) if (d.size < 8 && c !in d) d.add(c)
+                d
+            } else random
             val dB = champ.randomDeck(pool, rng)
             val r1 = chall.playSelfMatch(champ, data, dA, dB, rng.nextLong(), end)
             if (r1 == null) {
@@ -202,9 +279,13 @@ object CrNightLearner {
             val data = CrData(app)
             val champ = CrBrain(app)
             val chall = CrBrain(app)
+            // These two play in the simulator with the numbers we give them; they must not reload the saved ones.
+            champ.autoReloadTune = false
+            chall.autoReloadTune = false
             var best = BrainTune.load(app)
             val pool = champ.selfPlayPool(data)
             if (pool.size < 14) return
+            val mine = userDeck(app, pool)
             val rng = java.util.Random(System.nanoTime())
             val end = System.currentTimeMillis() + budgetMs
             p.edit().putInt("sessions", p.getInt("sessions", 0) + 1).apply()
@@ -213,10 +294,10 @@ object CrNightLearner {
                 champ.tune = best
                 chall.tune = cand
                 val ev = Eval()
-                evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p)
+                evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p, mine)
                 // Promising: confirm it with another round before believing it.
                 if (!ev.aborted && ev.n >= PAIRS * 2 && ev.sum / ev.n >= 0.12f) {
-                    evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p)
+                    evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p, mine)
                 }
                 if (ev.aborted) break
                 val mean = if (ev.n > 0) ev.sum / ev.n else 0f
