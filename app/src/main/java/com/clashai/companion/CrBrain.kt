@@ -705,6 +705,74 @@ class CrBrain(ctx: Context) {
     }
 
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
+    private var lastDecoyLeft = -1
+    private val notDecoys = setOf("mortar", "x_bow", "goblin_drill", "elixir_collector")
+
+    private fun isBuildingCard(name: String): Boolean {
+        val c = cards[name] ?: return false
+        if (c.type == "spell") return false
+        return c.summons.any { units[it.first]?.bld == true }
+    }
+
+    /**
+     * A unit that attacks only buildings (Balloon, Lava Hound, Giant, Golem, Hog...) goes for the nearest building.
+     * A building put in the middle pulls it to where BOTH princess towers shoot it. Against a flying attacker a
+     * troop that hits the air is then put right behind the building, so the answer is sure.
+     */
+    private fun pullPlan(st: CrState, ply: List<Int>, tiles: Set<Int>, m: Float): CrPlay? {
+        // Still coming (not yet at our towers, where a building would be too late).
+        val pu = st.enemies.filter { units[it.unit.name]?.onlyB == true && it.ty in 11..26 }
+        if (pu.isEmpty()) return null
+        val air = pu.any { units[it.unit.name]?.fly == true }
+        var decoy = false
+        for (a in st.allies) if (a.unit.building && a.tx in 6..11 && a.ty in 6..13) decoy = true
+        val justPlaced = lastDecoyLeft >= 0 && lastDecoyLeft - st.timeLeft in 0..4
+        if (!decoy && !justPlaced) {
+            var pick = -1
+            var pickScore = Float.MAX_VALUE
+            for (i in ply) {
+                val c = st.hand[i] ?: continue
+                if (c.name in notDecoys || !isBuildingCard(c.name)) continue
+                if (CrMistakes.penalty(CrMistakes.keyFor(c.name, st, 9)) >= 3f) continue
+                // Against a flying attacker a decoy that also hits the air is worth more.
+                val score = c.cost - (if (air && canHitAir(c.name)) 1.5f else 0f)
+                if (score < pickScore) {
+                    pickScore = score
+                    pick = i
+                }
+            }
+            if (pick >= 0) {
+                val t = nearestTile(9, 9, tiles)
+                if (t != null) {
+                    lastDecoyLeft = st.timeLeft
+                    return CrPlay(pick, t[0], t[1], "دفاع مغز " + st.hand[pick]!!.name + " (طعمهٔ وسط؛ هر دو تاور می‌زنند)")
+                }
+            }
+        }
+        if (air && (decoy || justPlaced)) {
+            // Enough already: a troop of ours that hits the air stands near the middle.
+            for (a in st.allies) if (!a.unit.building && a.tx in 5..12 && a.ty in 3..12 && units[a.unit.name]?.air == true) return null
+            var best = -1
+            var bestMu = 0.4f
+            for (i in ply) {
+                val c = st.hand[i] ?: continue
+                val info = cards[c.name] ?: continue
+                if (info.type == "spell" || isBuildingCard(c.name) || c.name in slowTankNames || !canHitAir(c.name)) continue
+                if (CrMistakes.penalty(CrMistakes.keyFor(c.name, st, 8)) >= 3f) continue
+                val mu = matchup(c.name, pu, m)
+                if (mu > bestMu) {
+                    bestMu = mu
+                    best = i
+                }
+            }
+            if (best >= 0) {
+                val t = nearestTile(9, 7, tiles)
+                if (t != null) return CrPlay(best, t[0], t[1], "دفاع مغز " + st.hand[best]!!.name + " (ضدهوا پشت طعمه)")
+            }
+        }
+        return null
+    }
+
     /** Slow tanks: they must start behind our towers and walk up with support, never at the bridge. */
     private val slowTankNames = setOf("golem", "lava_hound", "giant", "goblin_giant", "giant_skeleton", "electro_giant", "pekka", "rune_giant")
 
@@ -775,6 +843,11 @@ class CrBrain(ctx: Context) {
         val tiles = CrActions.placeableTiles(st)
         val tileSet = HashSet<Int>()
         for (t in tiles) tileSet.add(t[1] * 18 + t[0])
+        val pulled = pullPlan(st, ply, tileSet, m)
+        if (pulled != null) {
+            lastExplain = "مغز: " + pulled.note
+            return pulled
+        }
         if (!threat) {
             val tank = tankPlan(st, ply, punish, dbl, opp, tileSet)
             if (tank != null) {
