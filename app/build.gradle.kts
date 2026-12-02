@@ -45,5 +45,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("androidx.work:work-runtime:2.9.1")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
