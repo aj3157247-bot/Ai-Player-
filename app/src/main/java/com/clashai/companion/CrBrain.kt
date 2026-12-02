@@ -27,6 +27,9 @@ class CrBrain(ctx: Context) {
     @Volatile var lastExplain: String = ""
         private set
 
+    /** The numbers that steer the decisions; the night learning (self-play) improves them. */
+    @Volatile var tune: BrainTune = BrainTune.load(ctx)
+
     init {
         val uo = JSONObject(ctx.assets.open("crbot/sim_units.json").use { String(it.readBytes(), Charsets.UTF_8) })
         val keys = uo.keys()
@@ -297,13 +300,13 @@ class CrBrain(ctx: Context) {
 
     // ---- Deciding ----
 
-    private fun spawnCard(w: ArrayList<E>, name: String, tx: Float, ty: Float, m: Float): Boolean {
+    private fun spawnCard(w: ArrayList<E>, name: String, tx: Float, ty: Float, m: Float, side: Int = 0): Boolean {
         val c = cards[name] ?: return false
         var any = false
         if (c.type == "spell" && c.spellDmg > 0f) {
             val dmg = c.spellDmg * m
             for (o in w) {
-                if (o.side == 0 || !o.alive) continue
+                if (o.side == side || !o.alive) continue
                 if (dist(o, tx, ty) > c.spellR + 0.5f) continue
                 o.hp -= if (o.tower) dmg * c.towerPct / 100f else dmg
             }
@@ -316,7 +319,7 @@ class CrBrain(ctx: Context) {
             if (s.first.isEmpty()) continue
             for (i in 0 until s.second) {
                 val ox = (i - (s.second - 1) / 2f) * 0.55f
-                val e = makeUnit(0, s.first, tx + ox, ty, m, deployTime)
+                val e = makeUnit(side, s.first, tx + ox, ty, m, deployTime)
                 if (e != null) {
                     w.add(e)
                     any = true
@@ -712,7 +715,7 @@ class CrBrain(ctx: Context) {
         }
         if (pick < 0) return null
         val c = st.hand[pick]!!
-        if (st.elixir < c.cost + (if (dbl || punish) 0 else 1)) return null
+        if (st.elixir < c.cost + (if (dbl || punish) 0f else tune.tankExtra)) return null
         val scouted = (opp?.cycle?.knownCount ?: 0) >= 2 || punish || dbl || st.timeLeft in 0..120
         if (!scouted) return null
         val left = tankLaneLeft(st, opp)
@@ -737,7 +740,8 @@ class CrBrain(ctx: Context) {
         // An opponent who has just spent his elixir cannot answer: punish him sooner.
         val punish = enemyElixir <= 3.5f
         // A cycle or air deck can answer fast: keep one more elixir back unless they are empty or it is double elixir.
-        val reserve = (if (dbl) 4 else if (punish) 5 else 6) + (if (dbl || punish) 0 else (opp?.profile?.reserveBonus ?: 0))
+        val reserve = (if (dbl) tune.reserveDouble else if (punish) tune.reservePunish else tune.reserveSingle) +
+            (if (dbl || punish) 0f else (opp?.profile?.reserveBonus ?: 0).toFloat())
         // They have just spent a lot and are nearly empty: the lane they did NOT use is open for a counter-push.
         val prof = opp?.profile
         val spendWindow = prof != null && !threat && prof.recentSpend >= 5f && enemyElixir <= 5f
@@ -840,13 +844,13 @@ class CrBrain(ctx: Context) {
                 var net = score(w) - baseScore - (if (info.type == "spell") 0.8f else 0.5f) * card.cost
                 // The counter: a card that beats what is coming gains, one that cannot even hit it loses.
                 if (group.isNotEmpty() && info.type != "spell") {
-                    net += 1.8f * (Math.min(mu, 3f) - 1f)
+                    net += tune.counterGain * (Math.min(mu, 3f) - 1f)
                     if (mu < 0.25f) net -= 2f
                 }
-                net -= hold
+                net -= hold * tune.holdWeight
                 if (judged) {
                     // Their probable answers and the answer we would be left without are part of the price.
-                    net -= 0.9f * (opp?.profile?.counterWeight ?: 1f) * risk * Math.min(card.cost, 6) / 5f
+                    net -= tune.counterWeight * (opp?.profile?.counterWeight ?: 1f) * risk * Math.min(card.cost, 6) / 5f
                     net -= holdP
                     if (spendWindow && card.name in winConNames && p[1] >= 12 && (p[0] < 9) == pushLeft) {
                         net += 1.5f + (if (enemyElixir <= 3f) 0.7f else 0f)
@@ -860,7 +864,7 @@ class CrBrain(ctx: Context) {
                     }
                 }
                 // Spending elixir with nothing to answer needs a real gain.
-                val need = 0.1f * card.cost + (if (threat) 0.2f else if (punish) 0.6f else 0.9f)
+                val need = 0.1f * card.cost + (if (threat) tune.needThreat else if (punish) tune.needPunish else tune.needSingle)
                 if (net >= need && net > bestNet) {
                     bestNet = net
                     best = CrPlay(i, p[0], p[1], (if (threat) "دفاع مغز " else "حمله مغز ") + card.name)
@@ -878,5 +882,157 @@ class CrBrain(ctx: Context) {
         }
         lastExplain = "مغز: بازی نکردن بهتر است"
         return null
+    }
+
+    // ---- Self-play (offline training: two brains play whole matches in the simulator) ----
+
+    class SelfPlayResult(val score: Float, val crownsA: Int, val crownsB: Int)
+
+    /** Cards the simulator knows fully: troops whose units are known, and spells with damage. */
+    fun selfPlayPool(data: CrData): List<String> {
+        val out = ArrayList<String>()
+        for ((name, c) in cards) {
+            if (!data.cards.containsKey(name)) continue
+            val ok = if (c.type == "spell") c.spellDmg > 0f else c.summons.any { it.first.isNotEmpty() && units.containsKey(it.first) }
+            if (ok) out.add(name)
+        }
+        out.sort()
+        return out
+    }
+
+    /** A random deck of eight: a win condition (sometimes two), up to two spells, troops for the rest. */
+    fun randomDeck(pool: List<String>, rng: java.util.Random): List<String> {
+        val deck = ArrayList<String>()
+        val wins = pool.filter { it in winConNames }.shuffled(rng)
+        val spells = pool.filter { cards[it]?.type == "spell" }.shuffled(rng)
+        val troops = pool.filter { it !in winConNames && cards[it]?.type != "spell" }.shuffled(rng)
+        if (wins.isNotEmpty()) deck.add(wins[0])
+        if (wins.size > 1 && rng.nextFloat() < 0.3f) deck.add(wins[1])
+        for (i in 0 until Math.min(2, spells.size)) if (spells[i] !in deck && deck.size < 8) deck.add(spells[i])
+        for (c in troops) if (deck.size < 8 && c !in deck) deck.add(c)
+        for (c in pool.shuffled(rng)) if (deck.size < 8 && c !in deck) deck.add(c)
+        return deck
+    }
+
+    private fun crownsOf(w: List<E>, side: Int): Int {
+        var c = 0
+        for (e in w) if (e.tower && e.side != side && !e.alive) c += if (e.princess) 1 else 3
+        return c
+    }
+
+    /** The field as the side [s] sees it (side 1 sees the arena turned around), in the form the real bot reads. */
+    private fun selfView(w: List<E>, s: Int, hand: List<String>, next: String?, elixir: Float, timeLeft: Int, overtime: Boolean, data: CrData, unitMap: Map<String, CrUnit>): CrState {
+        val towers = HashMap<String, Float>()
+        val allies = ArrayList<CrDet>()
+        val enemies = ArrayList<CrDet>()
+        for (e in w) {
+            val vx = if (s == 0) e.x else 18f - e.x
+            val vy = if (s == 0) e.y else 32f - e.y
+            if (e.tower) {
+                val prefix = if (e.side == s) "ally" else "enemy"
+                val key = if (!e.princess) prefix + "_king" else (if (vx < 9f) "left_" else "right_") + prefix + "_princess"
+                towers[key] = Math.max(e.hp, 0f)
+                continue
+            }
+            if (!e.alive) continue
+            val u = unitMap[e.name] ?: continue
+            val tx = Math.floor(vx.toDouble()).toInt().coerceIn(0, 17)
+            val ty = Math.floor(vy.toDouble()).toInt().coerceIn(0, 31)
+            val det = CrDet(u, e.side == s, tx, ty, 1f)
+            if (e.side == s) allies.add(det) else enemies.add(det)
+        }
+        val inHand = ArrayList<CrCard?>()
+        val arts = ArrayList<String>()
+        val ready = BooleanArray(4)
+        for (i in 0..3) {
+            val n = hand.getOrNull(i)
+            val c = if (n == null) null else data.cards[n]
+            inHand.add(c)
+            arts.add(n ?: "")
+            ready[i] = c != null && c.cost <= elixir
+        }
+        val nextCard = if (next == null) null else data.cards[next]
+        return CrState(true, elixir.toInt(), timeLeft, overtime, inHand, arts, nextCard, ready, towers, allies, enemies)
+    }
+
+    /**
+     * One whole match in the simulator: this brain (the bottom side) against [other] (the top side). Both read the field
+     * exactly like the live bot and choose with [choose]. Returns the result for this brain (-1 lost .. +1 won), or null
+     * when the deadline came first.
+     */
+    fun playSelfMatch(other: CrBrain, data: CrData, deckA: List<String>, deckB: List<String>, seed: Long, deadlineMs: Long): SelfPlayResult? {
+        val rng = java.util.Random(seed)
+        val m = 2.2f
+        val pMax = 1400f * m
+        val kMax = 2400f * m
+        val w = ArrayList<E>()
+        w.add(makeTower(0, 3.5f, 6.5f, pMax, true, m))
+        w.add(makeTower(0, 14.5f, 6.5f, pMax, true, m))
+        w.add(makeTower(0, 9f, 2.5f, kMax, false, m))
+        w.add(makeTower(1, 3.5f, 25.5f, pMax, true, m))
+        w.add(makeTower(1, 14.5f, 25.5f, pMax, true, m))
+        w.add(makeTower(1, 9f, 29.5f, kMax, false, m))
+        val brains = arrayOf(this, other)
+        val unitMap = HashMap<String, CrUnit>()
+        for (u in data.units) unitMap[u.name] = u
+        val hands = Array(2) { ArrayList<String>() }
+        val queues = Array(2) { java.util.ArrayDeque<String>() }
+        for (s in 0..1) {
+            val d = ArrayList<String>(if (s == 0) deckA else deckB)
+            d.shuffle(rng)
+            for (i in d.indices) if (i < 4) hands[s].add(d[i]) else queues[s].addLast(d[i])
+            if (hands[s].size < 4 || queues[s].isEmpty()) return null
+        }
+        val elixir = floatArrayOf(5f, 5f)
+        val nextDecide = floatArrayOf(1f, 1.4f)
+        val dt = 0.25f
+        var t = 0f
+        var steps = 0
+        var done = false
+        while (t < 300f && !done) {
+            if (System.currentTimeMillis() > deadlineMs) return null
+            // Elixir: single for two minutes, then double (the whole of overtime is double or better).
+            val rate = if (t >= 120f) 1f / 1.4f else 1f / 2.8f
+            for (s in 0..1) elixir[s] = Math.min(10f, elixir[s] + rate * dt)
+            val timeLeft = if (t < 180f) (180f - t).toInt() else 0
+            for (s in 0..1) {
+                if (t < nextDecide[s]) continue
+                nextDecide[s] = t + 0.8f + rng.nextFloat() * 0.5f
+                val st = selfView(w, s, hands[s], queues[s].peekFirst(), elixir[s], timeLeft, t >= 180f, data, unitMap)
+                val guess = (elixir[1 - s] + (rng.nextFloat() - 0.5f) * 2f).coerceIn(0f, 10f)
+                val play = (try { brains[s].choose(st, null, guess, null) } catch (e: Throwable) { null }) ?: continue
+                if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) continue
+                val name = hands[s][play.handIndex]
+                val info = cards[name] ?: continue
+                if (info.cost > elixir[s]) continue
+                val wx = if (s == 0) play.tx + 0.5f else 17.5f - play.tx
+                val wy = if (s == 0) play.ty + 0.5f else 31.5f - play.ty
+                if (!spawnCard(w, name, wx, wy, m, s)) continue
+                elixir[s] -= info.cost.toFloat()
+                hands[s][play.handIndex] = queues[s].removeFirst()
+                queues[s].addLast(name)
+            }
+            step(w, dt, m)
+            steps++
+            if (steps % 8 == 0) w.removeAll { !it.alive && !it.tower }
+            t += dt
+            val cA = crownsOf(w, 0)
+            val cB = crownsOf(w, 1)
+            if (cA >= 3 || cB >= 3) done = true
+            if (t >= 180f && cA != cB) done = true
+        }
+        fun frac(side: Int): Float {
+            var hp = 0f
+            var mx = 0f
+            for (e in w) if (e.tower && e.side == side) {
+                hp += Math.max(e.hp, 0f)
+                mx += e.maxHp
+            }
+            return if (mx > 0f) hp / mx else 0f
+        }
+        val cA = crownsOf(w, 0)
+        val cB = crownsOf(w, 1)
+        val score = ((cA - cB) / 3f + 0.35f * (frac(0) - frac(1))).coerceIn(-1f, 1f)
+        return SelfPlayResult(score, cA, cB)
     }
 }

@@ -83,6 +83,9 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var useLearned by remember { mutableStateOf(CrPlayMemory.useLearned) }
     var useBrain by remember { mutableStateOf(CrPlayMemory.useBrain) }
     var autoTv by remember { mutableStateOf(CrPlayMemory.autoTv) }
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    var nightOn by remember { mutableStateOf(CrNightLearner.enabled(appCtx)) }
+    var nightText by remember { mutableStateOf(CrNightLearner.summary(appCtx)) }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
@@ -91,6 +94,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             useLearned = CrPlayMemory.useLearned
             useBrain = CrPlayMemory.useBrain
             autoTv = CrPlayMemory.autoTv
+            nightText = CrNightLearner.summary(appCtx)
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -190,6 +194,20 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         OutlinedButton(onClick = { CrPlayMemory.clear(); stats = CrPlayMemory.stats() }, modifier = Modifier.fillMaxWidth()) {
                             Text("پاک کردن حافظهٔ یادگیری از مشاهده")
                         }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("یادگیری شبانهٔ آفلاین (بازی با خودش)", style = MaterialTheme.typography.titleMedium)
+                        Text("وقتی گوشی شارژ می‌شود، بدون اینترنت و بدون باز بودن بازی، مغز تاکتیکی در شبیه‌ساز با نسخهٔ کمی تغییرکردهٔ خودش بازی می‌کند و تغییرهای برنده را نگه می‌دارد. این فقط مغز تاکتیکی دک‌های غیر از الکترو جاینت را بهتر می‌کند. شبیه‌ساز ساده‌شده است و نتیجه تضمین بازی بهتر در بازی واقعی نیست.", style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("فعال‌سازی هنگام شارژ")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = nightOn, onCheckedChange = { nightOn = it; CrNightLearner.setEnabled(appCtx, it) })
+                        }
+                        Button(onClick = { CrNightLearner.runNow(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("اجرای آزمایشی همین الان (۸ دقیقه)") }
+                        OutlinedButton(onClick = { CrNightLearner.resetTune(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("بازگشت به تنظیمات اولیه") }
+                        Text(nightText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
