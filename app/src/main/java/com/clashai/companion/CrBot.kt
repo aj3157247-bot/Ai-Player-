@@ -176,14 +176,26 @@ object CrBot {
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
-        val brainPlay = if (deckMode) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) { null }
-        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) { null } } else null
+        // Always evaluate the general tactical brain, including when a specialised deck plan is active.
+        // A deck plan is a preference, not a single point of failure: if it cannot find a legal/high-value
+        // move, the general simulator gets the same live state and may still find a safe defence or cycle.
+        val brainPlay = try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+            AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+            null
+        }
+        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) {
+            AdviceLog.error("تحلیل برنامهٔ دک ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+            null
+        } } else null
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
         // With a brain and a real threat on our side the old scripted policy must not spend the elixir the defence needs.
         val policyAllowed = !(b != null && threatNow && st.elixir < 9)
-        val play = if (deckMode) deckPlay else (brainPlay ?: (if (learnedOk) learned else null) ?: (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null))
+        // Priority: specialised deck plan -> general tactical simulation -> validated learned placement -> safe policy.
+        // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
+        val play = deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+            (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait

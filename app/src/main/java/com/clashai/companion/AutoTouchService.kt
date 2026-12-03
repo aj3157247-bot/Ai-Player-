@@ -160,6 +160,7 @@ class AutoTouchService : AccessibilityService() {
         if (dm.widthPixels <= 0 || dm.heightPixels <= 0 ||
             a.cardX !in okRange || a.cardY !in okRange || a.tileX !in okRange || a.tileY !in okRange) {
             AdviceLog.error("لمس لغو شد: مختصات خارج از محدودهٔ امن است")
+            CrBot.onPlacementCompleted(false)
             return false
         }
         val cx = a.cardX * dm.widthPixels
@@ -173,7 +174,7 @@ class AutoTouchService : AccessibilityService() {
             .addStroke(GestureDescription.StrokeDescription(cardPath, 0, TAP_MS))
             .addStroke(GestureDescription.StrokeDescription(tilePath, TAP_MS + CARD_TO_TILE_GAP_MS, TAP_MS))
             .build()
-        return dispatchGesture(gesture, object : GestureResultCallback() {
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 AdviceLog.info("کارت گذاشته شد: ${a.label}")
                 CrBot.onPlacementCompleted(true)
@@ -183,6 +184,13 @@ class AutoTouchService : AccessibilityService() {
                 CrBot.onPlacementCompleted(false)
             }
         }, mainHandler)
+        // Android may reject a gesture before callbacks are delivered. Release the bot's in-flight lock
+        // immediately so one rejected dispatch cannot freeze all subsequent decisions.
+        if (!accepted) {
+            AdviceLog.error("سیستم اندروید لمس ترکیبی را نپذیرفت: ${a.label}")
+            CrBot.onPlacementCompleted(false)
+        }
+        return accepted
     }
 
     /** A plain tap used only by the TV Royale navigator (never for playing cards). */
