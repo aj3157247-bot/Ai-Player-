@@ -53,20 +53,28 @@ class CrBrain(ctx: Context) {
         val keys = uo.keys()
         while (keys.hasNext()) {
             val k = keys.next()
-            val o = uo.getJSONObject(k)
-            val spo = o.optJSONObject("sp")
-            val sp = if (spo == null) null else SimSpawn(spo.getInt("n"), spo.optString("u", ""), spo.getDouble("i").toFloat())
-            units[k] = SimStats(
-                o.getDouble("hp").toFloat(), o.getDouble("dmg").toFloat(), o.getDouble("hs").toFloat(), o.getDouble("fh").toFloat(),
-                o.getDouble("spd").toFloat(), o.getDouble("rng").toFloat(), o.getDouble("sight").toFloat(),
-                o.getBoolean("fly"), o.getBoolean("bld"), o.getBoolean("air"), o.getBoolean("gnd"), o.getBoolean("onlyB"),
-                o.getDouble("area").toFloat(), o.getDouble("life").toFloat(), o.getDouble("deploy").toFloat(), sp
-            )
+            // One bad entry must never take the whole brain down (a null spawn interval did exactly that before).
+            try {
+                val o = uo.getJSONObject(k)
+                val spo = o.optJSONObject("sp")
+                val spUnit = spo?.optString("u", "") ?: ""
+                val spInterval = spo?.optDouble("i", 0.0) ?: 0.0
+                val sp = if (spo == null || spUnit.isEmpty() || spInterval.isNaN() || spInterval <= 0.0) null
+                else SimSpawn(spo.optInt("n", 1), spUnit, spInterval.toFloat())
+                units[k] = SimStats(
+                    o.getDouble("hp").toFloat(), o.getDouble("dmg").toFloat(), o.getDouble("hs").toFloat(), o.getDouble("fh").toFloat(),
+                    o.getDouble("spd").toFloat(), o.getDouble("rng").toFloat(), o.getDouble("sight").toFloat(),
+                    o.getBoolean("fly"), o.getBoolean("bld"), o.getBoolean("air"), o.getBoolean("gnd"), o.getBoolean("onlyB"),
+                    o.getDouble("area").toFloat(), o.getDouble("life").toFloat(), o.getDouble("deploy").toFloat(), sp
+                )
+            } catch (_: Throwable) {
+            }
         }
         val co = JSONObject(ctx.assets.open("crbot/sim_cards.json").use { String(it.readBytes(), Charsets.UTF_8) })
         val ck = co.keys()
         while (ck.hasNext()) {
             val k = ck.next()
+            try {
             val o = co.getJSONObject(k)
             val sa = o.getJSONArray("summons")
             val list = ArrayList<Pair<String, Int>>()
@@ -86,6 +94,8 @@ class CrBrain(ctx: Context) {
                 val v = cost.toFloat() / total
                 val cur = value[s.first]
                 if (s.first.isNotEmpty() && (cur == null || v < cur)) value[s.first] = v
+            }
+            } catch (_: Throwable) {
             }
         }
     }
@@ -804,7 +814,7 @@ class CrBrain(ctx: Context) {
         if (pick < 0) return null
         val c = st.hand[pick]!!
         if (st.elixir < c.cost + (if (dbl || punish) 0f else tune.tankExtra)) return null
-        val scouted = (opp?.cycle?.knownCount ?: 0) >= 2 || punish || dbl || st.timeLeft in 0..120
+        val scouted = (opp?.cycle?.knownCount ?: 0) >= 1 || punish || dbl || st.timeLeft in 0..150
         if (!scouted) return null
         val left = tankLaneLeft(st, opp)
         val t = nearestTile(if (left) 3 else 14, 3, tiles) ?: return null

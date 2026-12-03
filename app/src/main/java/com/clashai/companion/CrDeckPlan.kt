@@ -693,9 +693,9 @@ object CrDeckPlan {
 
         // No blind pushes: before we have seen what the opponent plays, an Electro Giant goes into an unknown hand.
         // We start only after they showed two cards, or just spent their elixir, or once the match is well on.
-        val scoutedOpp = cycle.knownCount >= 2 || plays.size >= 2
+        val scoutedOpp = cycle.knownCount >= 1 || plays.isNotEmpty()
         val oppSpent = enemyElixir <= THEIR_ELIXIR_LOW
-        val lateGame = dbl || st.timeLeft in 0..120
+        val lateGame = dbl || st.timeLeft in 0..150
 
         if (f == null) {
             // A Baby Dragon / Witch that survived a defence: Electro Giant right behind it is a free counter-push.
