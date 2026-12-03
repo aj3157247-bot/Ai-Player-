@@ -87,6 +87,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var nightOn by remember { mutableStateOf(CrNightLearner.enabled(appCtx)) }
     var nightText by remember { mutableStateOf(CrNightLearner.summary(appCtx)) }
     var lessonText by remember { mutableStateOf(CrMistakes.summary()) }
+    var useOpenRouter by remember { mutableStateOf(CrKnowledge.provider(appCtx) == "openrouter") }
     var groqKey by remember { mutableStateOf(CrKnowledge.key(appCtx)) }
     var groqModel by remember { mutableStateOf(CrKnowledge.model(appCtx)) }
     var knowOn by remember { mutableStateOf(CrKnowledge.enabled(appCtx)) }
@@ -207,12 +208,22 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                 }
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("معلم هوش مصنوعی (Groq)", style = MaterialTheme.typography.titleMedium)
+                        Text("معلم هوش مصنوعی (Groq / OpenRouter)", style = MaterialTheme.typography.titleMedium)
                         Text("هوش مصنوعی دربارهٔ هر کارت می‌خواند (ویکی و منابعی که خودت اضافه می‌کنی) و می‌نویسد کجا گذاشته شود، چه چیزی آن را می‌شکند و با چه چیزی خوب است. مغز بات این دانش را بررسی‌شده و با وزن محدود در تصمیمش به کار می‌برد. فقط متن به Groq فرستاده می‌شود، نه عکس بازی. کلید فقط روی همین گوشی می‌ماند.", style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("سرویس: " + (if (useOpenRouter) "OpenRouter (مدل‌های قوی‌تر، پولی)" else "Groq (سریع، رایگان)"))
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = useOpenRouter, onCheckedChange = {
+                                useOpenRouter = it
+                                CrKnowledge.setProvider(appCtx, if (it) "openrouter" else "groq")
+                                groqKey = CrKnowledge.key(appCtx)
+                                groqModel = CrKnowledge.model(appCtx)
+                            })
+                        }
                         OutlinedTextField(
                             value = groqKey,
                             onValueChange = { groqKey = it; CrKnowledge.setKey(appCtx, it) },
-                            label = { Text("کلید API گروک") },
+                            label = { Text("کلید API این سرویس") },
                             singleLine = true,
                             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()

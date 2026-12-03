@@ -63,10 +63,23 @@ object CrKnowledge {
 
     // ---- Settings ----
 
-    fun key(ctx: Context): String = prefs(ctx).getString("key", "") ?: ""
-    fun setKey(ctx: Context, v: String) = prefs(ctx).edit().putString("key", v.trim()).apply()
-    fun model(ctx: Context): String = prefs(ctx).getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
-    fun setModel(ctx: Context, v: String) = prefs(ctx).edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
+    /** "groq" (fast, free tier, a few open models) or "openrouter" (many models, including stronger ones, pay per use). */
+    fun provider(ctx: Context): String = prefs(ctx).getString("provider", "groq") ?: "groq"
+    fun setProvider(ctx: Context, v: String) = prefs(ctx).edit().putString("provider", if (v == "openrouter") "openrouter" else "groq").apply()
+    private fun defaultModel(provider: String): String = if (provider == "openrouter") "meta-llama/llama-3.3-70b-instruct" else DEFAULT_MODEL
+
+    fun key(ctx: Context): String {
+        val pv = provider(ctx)
+        val p = prefs(ctx)
+        // The key saved before there were two providers belongs to Groq.
+        return p.getString("key_$pv", null) ?: (if (pv == "groq") p.getString("key", "") else "") ?: ""
+    }
+    fun setKey(ctx: Context, v: String) = prefs(ctx).edit().putString("key_" + provider(ctx), v.trim()).apply()
+    fun model(ctx: Context): String {
+        val pv = provider(ctx)
+        return prefs(ctx).getString("model_$pv", null) ?: defaultModel(pv)
+    }
+    fun setModel(ctx: Context, v: String) = prefs(ctx).edit().putString("model_" + provider(ctx), v.trim().ifEmpty { defaultModel(provider(ctx)) }).apply()
     fun enabled(ctx: Context): Boolean = prefs(ctx).getBoolean("enabled", false)
     fun useKnowledge(ctx: Context): Boolean = prefs(ctx).getBoolean("use", true)
     fun setUseKnowledge(ctx: Context, v: Boolean) {
@@ -248,8 +261,13 @@ object CrKnowledge {
         }
     }
 
-    private fun groq(key: String, model: String, system: String, user: String): String {
-        val conn = URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection
+    private fun groq(provider: String, key: String, model: String, system: String, user: String): String {
+        val endpoint = if (provider == "openrouter") "https://openrouter.ai/api/v1/chat/completions" else "https://api.groq.com/openai/v1/chat/completions"
+        val conn = URL(endpoint).openConnection() as HttpURLConnection
+        if (provider == "openrouter") {
+            conn.setRequestProperty("X-Title", "ClashAI Companion")
+            conn.setRequestProperty("HTTP-Referer", "https://localhost/clashai")
+        }
         conn.requestMethod = "POST"
         conn.connectTimeout = 15000
         conn.readTimeout = 60000
@@ -260,19 +278,20 @@ object CrKnowledge {
             .put("model", model)
             .put("temperature", 0.2)
             .put("max_tokens", 1200)
-            .put("response_format", JSONObject().put("type", "json_object"))
             .put(
                 "messages",
                 JSONArray()
                     .put(JSONObject().put("role", "system").put("content", system))
                     .put(JSONObject().put("role", "user").put("content", user))
             )
+        // Groq accepts the JSON mode; the models behind OpenRouter differ, so there the JSON is cut out of the reply.
+        if (provider == "groq") body.put("response_format", JSONObject().put("type", "json_object"))
         conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         val code = conn.responseCode
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
         if (code == 429) throw RateLimitException()
-        if (code == 401) throw IllegalStateException("کلید Groq نامعتبر است")
-        if (code !in 200..299) throw IllegalStateException("خطای Groq (کد $code)؛ نام مدل را بررسی کن")
+        if (code == 401) throw IllegalStateException("کلید API نامعتبر است")
+        if (code !in 200..299) throw IllegalStateException("خطای سرویس (کد $code)؛ نام مدل و اعتبار حساب را بررسی کن")
         return JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
     }
 
@@ -352,10 +371,11 @@ object CrKnowledge {
         try {
             val key = key(app)
             if (key.isBlank()) {
-                setStatus(p, "کلید Groq وارد نشده است")
+                setStatus(p, "کلید API وارد نشده است")
                 return
             }
             val model = model(app)
+            val provider = provider(app)
             val names = cardNames(app)
             val valid = names.toSet()
             val end = System.currentTimeMillis() + budgetMs
@@ -383,7 +403,7 @@ object CrKnowledge {
                 val user = "The text below is a Clash Royale guide or a video transcript. Extract knowledge for every card it " +
                     "talks about (at most 8 cards). Reply as {\"cards\":[{\"card\":\"<valid name>\", ...}]}. " + SCHEMA +
                     "\nValid card names: " + validList + "\nTEXT:\n" + text
-                val resp = extractJson(groq(key, model, SYSTEM, user))
+                val resp = extractJson(groq(provider, key, model, SYSTEM, user))
                 val arr = resp.optJSONArray("cards")
                 if (arr != null) for (i in 0 until arr.length()) {
                     val e = arr.optJSONObject(i) ?: continue
@@ -409,7 +429,7 @@ object CrKnowledge {
                 val wiki = fetchWiki(name)
                 val user = "Card: " + name + "\nReply with one JSON object for this card. " + SCHEMA +
                     "\nValid card names: " + validList + "\nREFERENCE TEXT (may be empty):\n" + (wiki ?: "")
-                val e = extractJson(groq(key, model, SYSTEM, user))
+                val e = extractJson(groq(provider, key, model, SYSTEM, user))
                 store(app, name, sanitize(e, valid, if (wiki != null) "wiki" else "model"))
                 learned++
                 // The wiki asks for slow requests: one card every 30 seconds.
@@ -417,7 +437,7 @@ object CrKnowledge {
             }
             setStatus(p, "آخرین جلسه: " + learned + " کارت یاد گرفته شد")
         } catch (e: RateLimitException) {
-            setStatus(p, "محدودیت سرعت Groq؛ بعداً ادامه می‌دهد")
+            setStatus(p, "محدودیت سرعت سرویس؛ بعداً ادامه می‌دهد")
         } catch (e: Throwable) {
             setStatus(p, "خطا: " + (e.message ?: e.javaClass.simpleName).take(120))
         } finally {
