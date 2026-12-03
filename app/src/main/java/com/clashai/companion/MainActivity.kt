@@ -87,6 +87,12 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var nightOn by remember { mutableStateOf(CrNightLearner.enabled(appCtx)) }
     var nightText by remember { mutableStateOf(CrNightLearner.summary(appCtx)) }
     var lessonText by remember { mutableStateOf(CrMistakes.summary()) }
+    var groqKey by remember { mutableStateOf(CrKnowledge.key(appCtx)) }
+    var groqModel by remember { mutableStateOf(CrKnowledge.model(appCtx)) }
+    var knowOn by remember { mutableStateOf(CrKnowledge.enabled(appCtx)) }
+    var useKnow by remember { mutableStateOf(CrKnowledge.useKnowledge(appCtx)) }
+    var sourceText by remember { mutableStateOf("") }
+    var knowText by remember { mutableStateOf(CrKnowledge.summary(appCtx)) }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
@@ -97,6 +103,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             autoTv = CrPlayMemory.autoTv
             nightText = CrNightLearner.summary(appCtx)
             lessonText = CrMistakes.summary()
+            knowText = CrKnowledge.summary(appCtx)
             touchReady = AutoTouchService.instance != null
             status = AdviceLog.lastText
             learningStatus = CrLearning.summary()
@@ -196,6 +203,47 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         OutlinedButton(onClick = { CrPlayMemory.clear(); stats = CrPlayMemory.stats() }, modifier = Modifier.fillMaxWidth()) {
                             Text("پاک کردن حافظهٔ یادگیری از مشاهده")
                         }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("معلم هوش مصنوعی (Groq)", style = MaterialTheme.typography.titleMedium)
+                        Text("هوش مصنوعی دربارهٔ هر کارت می‌خواند (ویکی و منابعی که خودت اضافه می‌کنی) و می‌نویسد کجا گذاشته شود، چه چیزی آن را می‌شکند و با چه چیزی خوب است. مغز بات این دانش را بررسی‌شده و با وزن محدود در تصمیمش به کار می‌برد. فقط متن به Groq فرستاده می‌شود، نه عکس بازی. کلید فقط روی همین گوشی می‌ماند.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            value = groqKey,
+                            onValueChange = { groqKey = it; CrKnowledge.setKey(appCtx, it) },
+                            label = { Text("کلید API گروک") },
+                            singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = groqModel,
+                            onValueChange = { groqModel = it; CrKnowledge.setModel(appCtx, it) },
+                            label = { Text("نام مدل") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("یادگیری خودکار (هر ۶ ساعت، با اینترنت)")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = knowOn, onCheckedChange = { knowOn = it; CrKnowledge.setEnabled(appCtx, it) })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("استفاده از دانش در بازی")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = useKnow, onCheckedChange = { useKnow = it; CrKnowledge.setUseKnowledge(appCtx, it) })
+                        }
+                        OutlinedTextField(
+                            value = sourceText,
+                            onValueChange = { sourceText = it },
+                            label = { Text("منبع دلخواه: آدرس صفحه یا متن (مثلاً زیرنویس ویدئو)") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(onClick = { CrKnowledge.addSource(appCtx, sourceText); sourceText = "" }, modifier = Modifier.fillMaxWidth()) { Text("افزودن منبع به صف") }
+                        Button(onClick = { CrKnowledge.runNow(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("یادگیری همین الان (۸ دقیقه)") }
+                        OutlinedButton(onClick = { CrKnowledge.clear(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("پاک کردن دانش") }
+                        Text(knowText, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

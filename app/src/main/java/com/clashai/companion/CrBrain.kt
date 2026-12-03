@@ -715,6 +715,31 @@ class CrBrain(ctx: Context) {
     }
 
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
+    /** A limited bonus or penalty (at most 2) from the taught knowledge: place, known counters, good targets, synergy. */
+    private fun knowledgeBonus(st: CrState, k: CardKnow, p: IntArray, threat: Boolean, group: List<CrDet>): Float {
+        var b = 0f
+        val x = p[0]
+        val y = p[1]
+        val match: Boolean? = when (if (threat) k.defensePlace else k.attackPlace) {
+            "back" -> y <= 5
+            "behind_tower" -> y in 2..6 && (x <= 6 || x >= 11)
+            "bridge" -> y >= 12
+            "center" -> x in 7..10 && y in 6..12
+            "near_tower" -> y in 5..11 && (x <= 6 || x >= 11)
+            else -> null
+        }
+        if (match == true) b += 1.0f else if (match == false) b -= 0.4f
+        var hits = 0
+        for (c in k.counters) if (c in st.opponentCards) hits++
+        b -= 0.5f * Math.min(hits, 3)
+        if (threat) {
+            if (group.any { it.unit.name in k.goodAgainst }) b += 0.8f
+        } else if (st.allies.any { it.unit.name in k.bestWith }) {
+            b += 0.6f
+        }
+        return Math.max(-2f, Math.min(2f, b))
+    }
+
     private var lastDecoyLeft = -1
     private val notDecoys = setOf("mortar", "x_bow", "goblin_drill", "elixir_collector")
 
@@ -824,6 +849,7 @@ class CrBrain(ctx: Context) {
     fun choose(st: CrState, learned: CrPlay?, enemyElixir: Float = 5f, opp: OppContext? = null): CrPlay? {
         lastExplain = ""
         maybeReloadTune()
+        CrKnowledge.refresh(appCtx)
         val ply = ArrayList<Int>()
         for (i in 0..3) {
             val c = st.hand[i] ?: continue
@@ -960,6 +986,9 @@ class CrBrain(ctx: Context) {
                 net -= hold * tune.holdWeight
                 // A play of this kind failed in this situation before: it costs what the lesson says.
                 net -= CrMistakes.penalty(CrMistakes.keyFor(card.name, st, p[1]))
+                // What the AI teacher wrote about this card (where to put it, what counters it, what it goes with).
+                val know = CrKnowledge.get(card.name)
+                if (know != null) net += knowledgeBonus(st, know, p, threat, group)
                 // The learned tendencies: where to put things, when to cast, how bold to be.
                 if (threat) {
                     net += tune.defenseBonus
