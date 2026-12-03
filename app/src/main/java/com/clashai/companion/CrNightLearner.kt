@@ -289,6 +289,37 @@ object CrNightLearner {
             val rng = java.util.Random(System.nanoTime())
             val end = System.currentTimeMillis() + budgetMs
             p.edit().putInt("sessions", p.getInt("sessions", 0) + 1).apply()
+
+            // Ask the configured cloud model for a bounded candidate, then validate it against
+            // the current champion in paired self-play. Cloud output is never applied directly.
+            if (!stopped() && System.currentTimeMillis() < end - 90_000L &&
+                CrKnowledge.key(app).isNotBlank()) {
+                val report = summary(app)
+                val cloudCandidate = CrPolicyTeacher.propose(app, best, report)
+                if (cloudCandidate != null && !stopped()) {
+                    chall.tune = cloudCandidate
+                    champ.tune = best
+                    val cloudEval = Eval()
+                    evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, cloudEval, p, mine)
+                    if (!cloudEval.aborted && cloudEval.n >= PAIRS * 2 &&
+                        cloudEval.sum / cloudEval.n >= 0.12f &&
+                        System.currentTimeMillis() < end - 45_000L) {
+                        evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, cloudEval, p, mine)
+                    }
+                    val cloudMean = if (cloudEval.n > 0) cloudEval.sum / cloudEval.n else 0f
+                    p.edit().putInt("candidates", p.getInt("candidates", 0) + 1).apply()
+                    if (!cloudEval.aborted && cloudEval.n >= PAIRS * 4 && cloudMean >= 0.08f) {
+                        best = cloudCandidate
+                        BrainTune.save(app, best)
+                        p.edit().putInt("accepted", p.getInt("accepted", 0) + 1)
+                            .putFloat("lastMean", cloudMean).apply()
+                        AdviceLog.info("آموزش سیاست ابری: نامزد OpenRouter پس از خودبازی تأیید شد؛ میانگین ${"%.2f".format(cloudMean)}")
+                    } else {
+                        AdviceLog.info("نامزد OpenRouter در آزمون خودبازی برتری کافی نداشت و رد شد")
+                    }
+                }
+            }
+
             while (!stopped() && System.currentTimeMillis() < end - 15_000L) {
                 val cand = best.mutate(rng, if (rng.nextBoolean()) 0.12f else 0.05f)
                 champ.tune = best
