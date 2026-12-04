@@ -181,3 +181,6 @@ x_bow
 zap
 zap_ev1
 zappies
+ice_wizard
+ice_wizard
+ice_wizard
