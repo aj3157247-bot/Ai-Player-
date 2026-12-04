@@ -39,6 +39,17 @@ class MainActivity : ComponentActivity() {
         AiSettings.appContext = applicationContext
         CrLearning.init(applicationContext)
         CrPlayMemory.init(applicationContext)
+        // Learning round the clock: switched on once for this version (the user can still turn it off), and the schedules
+        // of an already enabled learner are renewed at every start, so the new 15-minute rhythm really applies.
+        val boot = getSharedPreferences("cr_boot", MODE_PRIVATE)
+        if (!boot.getBoolean("learn24_v1", false)) {
+            boot.edit().putBoolean("learn24_v1", true).apply()
+            CrKnowledge.setEnabled(applicationContext, true)
+            CrNightLearner.setEnabled(applicationContext, true)
+        } else {
+            if (CrKnowledge.enabled(applicationContext)) CrKnowledge.setEnabled(applicationContext, true)
+            if (CrNightLearner.enabled(applicationContext)) CrNightLearner.setEnabled(applicationContext, true)
+        }
         setContent {
             AiPlayerHome(
                 onEnableAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
@@ -236,7 +247,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             modifier = Modifier.fillMaxWidth()
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("یادگیری خودکار (هر ۶ ساعت، با اینترنت)")
+                            Text("یادگیری ۲۴ ساعته (هر ۱۵ دقیقه، با اینترنت)")
                             Spacer(Modifier.weight(1f))
                             Switch(checked = knowOn, onCheckedChange = { knowOn = it; CrKnowledge.setEnabled(appCtx, it) })
                         }
@@ -260,9 +271,9 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("یادگیری شبانهٔ آفلاین (بازی با خودش)", style = MaterialTheme.typography.titleMedium)
-                        Text("وقتی گوشی شارژ می‌شود، بدون اینترنت و بدون باز بودن بازی، مغز تاکتیکی در شبیه‌ساز با نسخهٔ کمی تغییرکردهٔ خودش بازی می‌کند و تغییرهای برنده را نگه می‌دارد. این فقط مغز تاکتیکی دک‌های غیر از الکترو جاینت را بهتر می‌کند. شبیه‌ساز ساده‌شده است و نتیجه تضمین بازی بهتر در بازی واقعی نیست.", style = MaterialTheme.typography.bodySmall)
+                        Text("وقتی گوشی شارژ می‌شود یا بیکار است (نه وسط یک نبرد)، بدون اینترنت و بدون باز بودن بازی، مغز تاکتیکی در شبیه‌ساز با نسخهٔ کمی تغییرکردهٔ خودش بازی می‌کند و تغییرهای برنده را نگه می‌دارد. این فقط مغز تاکتیکی دک‌های غیر از الکترو جاینت را بهتر می‌کند. شبیه‌ساز ساده‌شده است و نتیجه تضمین بازی بهتر در بازی واقعی نیست.", style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("فعال‌سازی هنگام شارژ")
+                            Text("فعال‌سازی ۲۴ ساعته (شارژ یا گوشی بیکار)")
                             Spacer(Modifier.weight(1f))
                             Switch(checked = nightOn, onCheckedChange = { nightOn = it; CrNightLearner.setEnabled(appCtx, it) })
                         }

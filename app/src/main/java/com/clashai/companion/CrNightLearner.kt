@@ -159,6 +159,7 @@ object CrNightLearner {
     private const val PREFS = "cr_night_learning"
     private const val WORK_NIGHT = "cr_night_learning_periodic"
     private const val WORK_NOW = "cr_night_learning_now"
+    private const val WORK_IDLE = "cr_night_learning_idle"
     private const val PAIRS = 6
     private val running = AtomicBoolean(false)
 
@@ -196,8 +197,17 @@ object CrNightLearner {
                 .setInputData(data)
                 .build()
             wm.enqueueUniquePeriodicWork(WORK_NIGHT, ExistingPeriodicWorkPolicy.UPDATE, req)
+            // Round the clock: also when the phone is NOT charging, as long as it is idle (screen off, not in use) and the
+            // battery is not low. A running battle always pauses the learner (see CrNightWorker).
+            val ci = Constraints.Builder().setRequiresDeviceIdle(true).setRequiresBatteryNotLow(true).build()
+            val reqIdle = PeriodicWorkRequest.Builder(CrNightWorker::class.java, 15L, TimeUnit.MINUTES)
+                .setConstraints(ci)
+                .setInputData(data)
+                .build()
+            wm.enqueueUniquePeriodicWork(WORK_IDLE, ExistingPeriodicWorkPolicy.UPDATE, reqIdle)
         } else {
             wm.cancelUniqueWork(WORK_NIGHT)
+            wm.cancelUniqueWork(WORK_IDLE)
         }
     }
 
@@ -351,7 +361,8 @@ object CrNightLearner {
 class CrNightWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val budget = inputData.getLong("budget", 9L * 60_000L)
-        CrNightLearner.runSession(applicationContext, budget) { isStopped }
+        // Never compete with a live battle: the bot needs the whole CPU of this phone.
+        CrNightLearner.runSession(applicationContext, budget) { isStopped || CrBot.inBattleNow() }
         return Result.success()
     }
 }

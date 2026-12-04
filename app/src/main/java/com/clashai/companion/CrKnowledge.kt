@@ -101,7 +101,9 @@ object CrKnowledge {
         if (on) {
             val c = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             val data = Data.Builder().putLong("budget", 9L * 60_000L).build()
-            val req = PeriodicWorkRequest.Builder(CrKnowledgeWorker::class.java, 6L, TimeUnit.HOURS)
+            // Round the clock: a session every 15 minutes (the shortest period Android allows). A card that was learned
+            // less than REFRESH_AFTER_MS ago is skipped, so the paid model is not asked again and again for nothing.
+            val req = PeriodicWorkRequest.Builder(CrKnowledgeWorker::class.java, 15L, TimeUnit.MINUTES)
                 .setConstraints(c)
                 .setInputData(data)
                 .build()
@@ -113,7 +115,7 @@ object CrKnowledge {
 
     fun runNow(ctx: Context) {
         val c = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-        val data = Data.Builder().putLong("budget", 8L * 60_000L).build()
+        val data = Data.Builder().putLong("budget", 8L * 60_000L).putBoolean("force", true).build()
         val req = OneTimeWorkRequest.Builder(CrKnowledgeWorker::class.java).setConstraints(c).setInputData(data).build()
         WorkManager.getInstance(ctx.applicationContext).enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.KEEP, req)
     }
@@ -368,6 +370,16 @@ object CrKnowledge {
 
     private var factsCache: Pair<JSONObject, JSONObject>? = null
 
+    /** The last lesson of a card, without the bookkeeping keys, for the next lesson to build on. */
+    private fun previousOf(known: JSONObject, name: String): String? {
+        val o = known.optJSONObject(name) ?: return null
+        val c = JSONObject()
+        for (k in listOf("role", "attack_place", "defense_place", "counters", "good_against", "best_with", "min_elixir", "play_when", "spell_target")) {
+            if (o.has(k)) c.put(k, o.get(k))
+        }
+        return if (c.length() == 0) null else c.toString().take(600)
+    }
+
     /** The real numbers of the game, read from the app's own data, so the teacher does not have to guess them. */
     private fun factsOf(ctx: Context, name: String): String {
         try {
@@ -413,7 +425,10 @@ object CrKnowledge {
         "spell_target (any|tower|troops): for spells, where they do the most (tower = Graveyard-like cards, troops = a crowd); " +
         "tip, one short sentence in Persian on how to use it (max 200 characters)."
 
-    fun runSession(ctx: Context, budgetMs: Long, stopped: () -> Boolean) {
+    /** A lesson younger than this is not asked for again by the automatic sessions. */
+    private const val REFRESH_AFTER_MS = 6L * 3_600_000L
+
+    fun runSession(ctx: Context, budgetMs: Long, force: Boolean = false, stopped: () -> Boolean) {
         if (!running.compareAndSet(false, true)) return
         val app = ctx.applicationContext
         val p = prefs(app)
@@ -472,7 +487,9 @@ object CrKnowledge {
                 if (f.exists()) known = JSONObject(f.readText())
             } catch (_: Throwable) {
             }
+            val nowMs = System.currentTimeMillis()
             val order = names.sortedBy { known.optJSONObject(it)?.optLong("t", 0L) ?: 0L }
+                .filter { force || nowMs - (known.optJSONObject(it)?.optLong("t", 0L) ?: 0L) >= REFRESH_AFTER_MS }
             // The wiki asks for slow requests (one every 30 s); a strong paid model plus the game's own numbers does not need it.
             val useWiki = provider != "openrouter"
             var failures = 0
@@ -484,6 +501,7 @@ object CrKnowledge {
                     val user = "Card: " + name + "\nReply with one JSON object for this card. " + SCHEMA +
                         "\nValid card names: " + validList +
                         (if (facts.isNotEmpty()) "\n" + facts + "\nTrust these numbers over your memory." else "") +
+                        (previousOf(known, name)?.let { "\nYOUR PREVIOUS ANSWER (confirm it, or improve what you now think is wrong): " + it } ?: "") +
                         "\nREFERENCE TEXT (may be empty):\n" + (wiki ?: "")
                     val e = extractJson(groq(provider, key, model, SYSTEM, user))
                     store(app, name, sanitize(e, valid, if (wiki != null) "wiki" else "model"))
@@ -501,7 +519,7 @@ object CrKnowledge {
                     sleepStoppable(3_000L, stopped)
                 }
             }
-            setStatus(p, "آخرین جلسه: " + learned + " کارت یاد گرفته شد")
+            setStatus(p, if (learned == 0 && order.isEmpty()) "همه کارت‌ها تازه‌اند؛ جلسهٔ بعدی ۱۵ دقیقهٔ دیگر" else "آخرین جلسه: " + learned + " کارت یاد گرفته شد")
         } catch (e: RateLimitException) {
             setStatus(p, "محدودیت سرعت سرویس؛ بعداً ادامه می‌دهد")
         } catch (e: Throwable) {
@@ -515,7 +533,7 @@ object CrKnowledge {
 class CrKnowledgeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val budget = inputData.getLong("budget", 9L * 60_000L)
-        CrKnowledge.runSession(applicationContext, budget) { isStopped }
+        CrKnowledge.runSession(applicationContext, budget, inputData.getBoolean("force", false)) { isStopped }
         return Result.success()
     }
 }

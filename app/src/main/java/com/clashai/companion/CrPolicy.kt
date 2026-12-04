@@ -102,7 +102,8 @@ class CrPolicy(private val data: CrData) {
         // 1. A spell that hits enough enemy units.
         var bestSpell: CrPlay? = null
         var bestSpellScore = 0f
-        val defensiveSpells = spellRadius.keys - setOf("graveyard", "clone", "rage")
+        // Lightning and Rocket (6 elixir) are left to the tactical brain, which checks what they would really hit.
+        val defensiveSpells = spellRadius.keys - setOf("graveyard", "clone", "rage", "lightning", "rocket")
         val spellTargets = if (threats.isNotEmpty()) threats else enemies
         for (i in playable) {
             val c = st.hand[i]!!

@@ -341,10 +341,27 @@ class CrBrain(ctx: Context) {
         var any = false
         if (c.type == "spell" && c.spellDmg > 0f) {
             val dmg = c.spellDmg * m
-            for (o in w) {
-                if (o.side == side || !o.alive) continue
-                if (dist(o, tx, ty) > c.spellR + 0.5f) continue
-                o.hp -= if (o.tower) dmg * c.towerPct / 100f else dmg
+            if (name == "lightning") {
+                // Lightning strikes only the three targets with the most hit points in its circle (towers included).
+                // Before, it was simulated like Fireball (every unit in the circle), so a crowd of cheap units, for
+                // example next to our own king tower, looked like a great target.
+                val inCircle = ArrayList<E>()
+                for (o in w) {
+                    if (o.side == side || !o.alive) continue
+                    if (dist(o, tx, ty) > c.spellR + 0.5f) continue
+                    inCircle.add(o)
+                }
+                inCircle.sortByDescending { it.hp }
+                for (k in 0 until Math.min(3, inCircle.size)) {
+                    val o = inCircle[k]
+                    o.hp -= if (o.tower) dmg * c.towerPct / 100f else dmg
+                }
+            } else {
+                for (o in w) {
+                    if (o.side == side || !o.alive) continue
+                    if (dist(o, tx, ty) > c.spellR + 0.5f) continue
+                    o.hp -= if (o.tower) dmg * c.towerPct / 100f else dmg
+                }
             }
             any = true
         }
@@ -417,6 +434,26 @@ class CrBrain(ctx: Context) {
         val left = l >= r
         val g = threats.filter { (it.tx < 9) == left }
         return if (g.isEmpty()) threats else g
+    }
+
+    /**
+     * Elixir worth of what an expensive damage spell would hit at this place (Lightning: only the three units with the
+     * most hit points). Near our own towers the spell must hit at least nine tenths of its cost, elsewhere half of it.
+     */
+    private fun spellWorthIt(name: String, info: SimCard, cost: Int, st: CrState, p: IntArray): Boolean {
+        val hit = ArrayList<CrDet>()
+        for (e in st.enemies) {
+            val dx = e.tx - p[0]
+            val dy = e.ty - p[1]
+            if (Math.sqrt((dx * dx + dy * dy).toDouble()) <= info.spellR + 0.5f) hit.add(e)
+        }
+        if (hit.isEmpty()) return false
+        var list: List<CrDet> = hit
+        if (name == "lightning") list = hit.sortedByDescending { units[it.unit.name]?.hp ?: 300f }.take(3)
+        var worth = 0f
+        for (e in list) worth += valueOf(e.unit.name)
+        val need = if (p[1] <= 8) 0.9f * cost else 0.5f * cost
+        return worth >= need
     }
 
     private fun canHitAir(cardName: String): Boolean {
@@ -937,6 +974,8 @@ class CrBrain(ctx: Context) {
             val risk = if (judged) counterRisk(card.name, opp!!, m) else 0f
             val holdP = if (judged) holdPredicted(card.name, st, opp!!, m) else 0f
             val seenKeys = HashSet<Int>()
+            // What the win/loss memory says about this card in this kind of moment (0.8 to 1.2), asked once per card.
+            val prefLearned = try { CrLearning.preference(card.name, if (threat) "defense" else "attack", st.ownDeck) } catch (e: Throwable) { 1f }
             val seenPlaces: List<FloatArray> = if (info.type == "spell") emptyList<FloatArray>() else CrPlayMemory.placements(st, card.name)
             val cand = ArrayList<IntArray>()
             if (info.type == "spell") {
@@ -1010,6 +1049,9 @@ class CrBrain(ctx: Context) {
                 }
                 if (!seenKeys.add(p[1] * 18 + p[0])) continue   // each place is simulated once
                 if (slowTank && !threat && p[1] > 5) continue     // a slow tank never starts at the bridge
+                // An expensive damage spell must have something worth its elixir under it (never an empty spot or a few
+                // cheap units, for example around our own king tower). Spots on the enemy towers stay allowed.
+                if (info.type == "spell" && info.spellDmg > 0f && card.cost >= 4 && p[1] < 22 && !spellWorthIt(card.name, info, card.cost, st, p)) continue
                 val w = copy(base)
                 if (!spawnCard(w, card.name, p[0] + 0.5f, p[1] + 0.5f, m)) continue
                 run(w, 8f, m)
@@ -1021,6 +1063,8 @@ class CrBrain(ctx: Context) {
                     if (mu < 0.25f) net -= 2f
                 }
                 net -= hold * tune.holdWeight
+                // The learned win/loss preference of this card (bounded to about half an elixir).
+                net += (prefLearned - 1f) * 2.5f
                 // A play of this kind failed in this situation before: it costs what the lesson says.
                 net -= CrMistakes.penalty(CrMistakes.keyFor(card.name, st, p[1]))
                 // What the AI teacher wrote about this card (where to put it, what counters it, what it goes with).

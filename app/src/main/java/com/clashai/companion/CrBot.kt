@@ -94,6 +94,9 @@ object CrBot {
         return v
     }
 
+    /** True while a battle is being played (the background learners then wait, so the bot has the whole CPU). */
+    fun inBattleNow(): Boolean = lastInBattle && System.currentTimeMillis() - lastReadAt < 6000L
+
     fun decide(frame: Bitmap): GameAction? {
         if (CrMode.learning) return null   // learning only watches
         if (!enabled) return null
