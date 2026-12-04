@@ -119,8 +119,10 @@ class CrVision(ctx: Context) {
     private val elixirNumber = floatArrayOf(100f, 618f, 132f, 646f)
     private val timerBox = floatArrayOf(304f, 31f, 368f, 68f)
     private val towerBoxes = linkedMapOf(
-        "left_enemy_princess" to floatArrayOf(65f, 104f, 130f, 132f),
-        "right_enemy_princess" to floatArrayOf(245f, 104f, 310f, 132f),
+        // The enemy princess bar sits ABOVE the tower. On a 1080 x 2408 phone the old boxes (y 104..132) never covered the
+        // number (measured: nothing read, while 2535 and 2616 were visible); moved up by 25 they read it with 0.99 to 1.0 confidence.
+        "left_enemy_princess" to floatArrayOf(65f, 79f, 130f, 107f),
+        "right_enemy_princess" to floatArrayOf(245f, 79f, 310f, 107f),
         "left_ally_princess" to floatArrayOf(65f, 400f, 130f, 430f),
         "right_ally_princess" to floatArrayOf(245f, 400f, 310f, 430f),
         "enemy_king" to floatArrayOf(147f, 37f, 221f, 64f),
@@ -358,7 +360,12 @@ class CrVision(ctx: Context) {
             val last = hp[name] ?: -1f
             if (princess && last == 0f) continue
             val reading = number(hpReads[i])
-            val bar = barShare(tCrops[i], enemy) >= 0.03f
+            val share = barShare(tCrops[i], enemy)
+            val bar = share >= 0.03f
+            // Measured on a 1080 x 2408 phone: a standing own princess tower shows only 0.007 to 0.08 of blue here (its
+            // number is hidden while it is undamaged), a destroyed one 0.0. The old 0.03 limit could declare a living
+            // tower destroyed, which made the bot think it was losing; for own princess towers a trace is enough.
+            val padSeen = share >= (if (princess && !enemy) 0.004f else 0.03f)
             if (reading != null && (princess || bar)) {
                 val v = reading.toFloat()
                 unseenSince.remove(name)
@@ -371,7 +378,7 @@ class CrVision(ctx: Context) {
                     } else hpPending[name] = v
                 }
             } else if (princess) {
-                if (bar) unseenSince.remove(name)
+                if (padSeen) unseenSince.remove(name)
                 else {
                     val since = unseenSince.getOrPut(name) { now }
                     if (now - since >= 2000L) hp[name] = 0f

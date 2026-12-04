@@ -30,7 +30,13 @@ class CardKnow(
     val counters: List<String>,
     val goodAgainst: List<String>,
     val bestWith: List<String>,
-    val tip: String
+    val tip: String,
+    /** Elixir to hold before playing it when nothing threatens (0 = no rule). */
+    val minElixir: Int = 0,
+    /** any | defense_first | push_only */
+    val playWhen: String = "any",
+    /** For spells: any | tower | troops */
+    val spellTarget: String = "any"
 )
 
 /**
@@ -49,6 +55,8 @@ object CrKnowledge {
     private val ROLES = setOf("tank", "win_condition", "support", "splash", "spell", "building", "swarm", "cycle")
     private val ATTACK = setOf("back", "behind_tower", "bridge", "center", "any")
     private val DEFENSE = setOf("center", "behind_tower", "near_tower", "any")
+    private val WHEN = setOf("any", "defense_first", "push_only")
+    private val SPELL_TARGET = setOf("any", "tower", "troops")
 
     private class RateLimitException : Exception()
 
@@ -66,7 +74,7 @@ object CrKnowledge {
     /** "groq" (fast, free tier, a few open models) or "openrouter" (many models, including stronger ones, pay per use). */
     fun provider(ctx: Context): String = prefs(ctx).getString("provider", "groq") ?: "groq"
     fun setProvider(ctx: Context, v: String) = prefs(ctx).edit().putString("provider", if (v == "openrouter") "openrouter" else "groq").apply()
-    private fun defaultModel(provider: String): String = if (provider == "openrouter") "meta-llama/llama-3.3-70b-instruct" else DEFAULT_MODEL
+    private fun defaultModel(provider: String): String = if (provider == "openrouter") "openrouter/auto" else DEFAULT_MODEL
 
     fun key(ctx: Context): String {
         val pv = provider(ctx)
@@ -167,7 +175,10 @@ object CrKnowledge {
                 cache[name] = CardKnow(
                     e.optString("role", "support"), e.optString("attack_place", "any"), e.optString("defense_place", "any"),
                     list(e.optJSONArray("counters")), list(e.optJSONArray("good_against")), list(e.optJSONArray("best_with")),
-                    e.optString("tip", "")
+                    e.optString("tip", ""),
+                    e.optInt("min_elixir", 0).coerceIn(0, 10),
+                    e.optString("play_when", "any"),
+                    e.optString("spell_target", "any")
                 )
             }
         } catch (_: Throwable) {
@@ -277,7 +288,7 @@ object CrKnowledge {
         val body = JSONObject()
             .put("model", model)
             .put("temperature", 0.2)
-            .put("max_tokens", 1200)
+            .put("max_tokens", if (provider == "openrouter") 2500 else 1200)
             .put(
                 "messages",
                 JSONArray()
@@ -326,6 +337,9 @@ object CrKnowledge {
             .put("good_against", cleanList(o.optJSONArray("good_against"), valid, 6))
             .put("best_with", cleanList(o.optJSONArray("best_with"), valid, 5))
             .put("tip", o.optString("tip", "").trim().take(240))
+            .put("min_elixir", o.optInt("min_elixir", 0).coerceIn(0, 10))
+            .put("play_when", norm(o.optString("play_when", "any")).let { if (it in WHEN) it else "any" })
+            .put("spell_target", norm(o.optString("spell_target", "any")).let { if (it in SPELL_TARGET) it else "any" })
             .put("src", source)
             .put("t", System.currentTimeMillis())
     }
@@ -352,6 +366,38 @@ object CrKnowledge {
         return out
     }
 
+    private var factsCache: Pair<JSONObject, JSONObject>? = null
+
+    /** The real numbers of the game, read from the app's own data, so the teacher does not have to guess them. */
+    private fun factsOf(ctx: Context, name: String): String {
+        try {
+            var f = factsCache
+            if (f == null) {
+                val a = ctx.applicationContext.assets
+                f = Pair(
+                    JSONObject(a.open("crbot/sim_cards.json").use { String(it.readBytes(), Charsets.UTF_8) }),
+                    JSONObject(a.open("crbot/sim_units.json").use { String(it.readBytes(), Charsets.UTF_8) })
+                )
+                factsCache = f
+            }
+            val c = f.first.optJSONObject(name) ?: return ""
+            val sb = StringBuilder("GAME DATA (level-1 numbers of this bot's simulator): cost ").append(c.optInt("cost")).append(", type ").append(c.optString("type"))
+            val sm = c.optJSONArray("summons")
+            if (sm != null) for (i in 0 until sm.length()) {
+                val so = sm.optJSONObject(i) ?: continue
+                val u = f.second.optJSONObject(so.optString("u", "")) ?: continue
+                sb.append("; ").append(so.optInt("n")).append("x ").append(so.optString("u")).append(" [hp ").append(u.optInt("hp"))
+                    .append(", dmg ").append(u.optInt("dmg")).append(" per ").append(u.optDouble("hs")).append("s, range ").append(u.optDouble("rng"))
+                    .append(", speed ").append(u.optDouble("spd")).append(", hits ")
+                    .append(if (u.optBoolean("gnd")) "ground" else "").append(if (u.optBoolean("air")) " air" else "")
+                    .append(if (u.optBoolean("onlyB")) " (buildings only)" else "").append(if (u.optDouble("area") > 0.0) ", splash" else "").append("]")
+            }
+            return sb.toString()
+        } catch (_: Throwable) {
+            return ""
+        }
+    }
+
     private const val SYSTEM = "You are an expert Clash Royale analyst who configures a bot that plays the game. " +
         "Reply with ONE JSON object only, no other text. Be conservative: when unsure use \"any\" and empty lists."
 
@@ -362,6 +408,9 @@ object CrKnowledge {
         "counters, up to 6 valid card names that counter it; " +
         "good_against, up to 6 valid card names it counters well; " +
         "best_with, up to 5 valid card names that combine well with it; " +
+        "min_elixir, integer 0-10: the elixir to hold before playing it on offence when nothing threatens (0 = no rule); " +
+        "play_when (any|defense_first|push_only): when it is best played; " +
+        "spell_target (any|tower|troops): for spells, where they do the most (tower = Graveyard-like cards, troops = a crowd); " +
         "tip, one short sentence in Persian on how to use it (max 200 characters)."
 
     fun runSession(ctx: Context, budgetMs: Long, stopped: () -> Boolean) {
@@ -424,16 +473,33 @@ object CrKnowledge {
             } catch (_: Throwable) {
             }
             val order = names.sortedBy { known.optJSONObject(it)?.optLong("t", 0L) ?: 0L }
+            // The wiki asks for slow requests (one every 30 s); a strong paid model plus the game's own numbers does not need it.
+            val useWiki = provider != "openrouter"
+            var failures = 0
             for (name in order) {
                 if (stopped() || System.currentTimeMillis() > end - 45_000L) break
-                val wiki = fetchWiki(name)
-                val user = "Card: " + name + "\nReply with one JSON object for this card. " + SCHEMA +
-                    "\nValid card names: " + validList + "\nREFERENCE TEXT (may be empty):\n" + (wiki ?: "")
-                val e = extractJson(groq(provider, key, model, SYSTEM, user))
-                store(app, name, sanitize(e, valid, if (wiki != null) "wiki" else "model"))
-                learned++
-                // The wiki asks for slow requests: one card every 30 seconds.
-                sleepStoppable(if (wiki != null) 30_000L else 3_000L, stopped)
+                try {
+                    val wiki = if (useWiki) fetchWiki(name) else null
+                    val facts = factsOf(app, name)
+                    val user = "Card: " + name + "\nReply with one JSON object for this card. " + SCHEMA +
+                        "\nValid card names: " + validList +
+                        (if (facts.isNotEmpty()) "\n" + facts + "\nTrust these numbers over your memory." else "") +
+                        "\nREFERENCE TEXT (may be empty):\n" + (wiki ?: "")
+                    val e = extractJson(groq(provider, key, model, SYSTEM, user))
+                    store(app, name, sanitize(e, valid, if (wiki != null) "wiki" else "model"))
+                    learned++
+                    failures = 0
+                    sleepStoppable(if (wiki != null) 30_000L else if (useWiki) 3_000L else 1_500L, stopped)
+                } catch (e: RateLimitException) {
+                    throw e
+                } catch (e: IllegalStateException) {
+                    throw e   // a wrong key, name or empty account: stop, the message is shown
+                } catch (e: Throwable) {
+                    // One unreadable answer (cut-off JSON, timeout) must not end the whole lesson.
+                    failures++
+                    if (failures >= 5) throw e
+                    sleepStoppable(3_000L, stopped)
+                }
             }
             setStatus(p, "آخرین جلسه: " + learned + " کارت یاد گرفته شد")
         } catch (e: RateLimitException) {

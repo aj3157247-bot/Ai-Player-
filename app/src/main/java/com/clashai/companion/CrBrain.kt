@@ -24,6 +24,9 @@ class CrBrain(ctx: Context) {
     private val cards = HashMap<String, SimCard>()
     private val value = HashMap<String, Float>()
 
+    /** Which cards bring a unit onto the field (a taught card name such as "hog_rider" or "balloon" is matched with its units). */
+    private val unitCards = HashMap<String, ArrayList<String>>()
+
     @Volatile var lastExplain: String = ""
         private set
 
@@ -90,6 +93,7 @@ class CrBrain(ctx: Context) {
                 cost, o.getString("type"), list,
                 spo?.optDouble("dmg", 0.0)?.toFloat() ?: 0f, spo?.optDouble("r", 0.0)?.toFloat() ?: 0f, spo?.optDouble("tower", 100.0)?.toFloat() ?: 100f
             )
+            for (s in list) if (s.first.isNotEmpty()) unitCards.getOrPut(s.first) { ArrayList() }.add(k)
             if (total > 0) for (s in list) {
                 val v = cost.toFloat() / total
                 val cur = value[s.first]
@@ -194,7 +198,11 @@ class CrBrain(ctx: Context) {
         return true
     }
 
-    private fun dist(a: E, x: Float, y: Float): Float = Math.hypot((a.x - x).toDouble(), (a.y - y).toDouble()).toFloat()
+    private fun dist(a: E, x: Float, y: Float): Float {
+        val dx = a.x - x
+        val dy = a.y - y
+        return Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+    }
 
     private fun deal(a: E, t: E, w: List<E>, m: Float) {
         val d = a.dmg
@@ -286,7 +294,7 @@ class CrBrain(ctx: Context) {
             }
             val dx = tx - e.x
             val dy = ty - e.y
-            val len = Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+            val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
             if (len > 0.01f) {
                 val s = Math.min(e.st.spd * dt, len)
                 e.x += dx / len * s
@@ -715,7 +723,7 @@ class CrBrain(ctx: Context) {
     }
 
     /** The best play by simulation, or null when nothing gains enough (then it is better to wait). */
-    /** A limited bonus or penalty (at most 2) from the taught knowledge: place, known counters, good targets, synergy. */
+    /** A limited bonus or penalty (at most [KNOW_CAP]) from the taught knowledge: place, counters, targets, synergy, timing. */
     private fun knowledgeBonus(st: CrState, k: CardKnow, p: IntArray, threat: Boolean, group: List<CrDet>): Float {
         var b = 0f
         val x = p[0]
@@ -733,13 +741,30 @@ class CrBrain(ctx: Context) {
         for (c in k.counters) if (c in st.opponentCards) hits++
         b -= 0.5f * Math.min(hits, 3)
         if (threat) {
-            if (group.any { it.unit.name in k.goodAgainst }) b += 0.8f
-        } else if (st.allies.any { it.unit.name in k.bestWith }) {
+            // The taught list names cards; the field shows units. A unit counts when its own name or one of its cards is listed.
+            val good = group.any { d ->
+                d.unit.name in k.goodAgainst || (unitCards[d.unit.name]?.any { it in k.goodAgainst } == true)
+            }
+            if (good) b += 0.8f
+        } else if (st.allies.any { a -> a.unit.name in k.bestWith || (unitCards[a.unit.name]?.any { it in k.bestWith } == true) }) {
             b += 0.6f
         }
-        return Math.max(-2f, Math.min(2f, b))
+        // When to play it: only with enough elixir, only to defend, only to push.
+        if (!threat && k.minElixir > st.elixir) b -= 0.35f * (k.minElixir - st.elixir)
+        when (k.playWhen) {
+            "defense_first" -> if (!threat) b -= 0.8f
+            "push_only" -> if (threat) b -= 0.8f else b += 0.3f
+        }
+        // Spells: on the enemy tower (for example Graveyard) or on a crowd of troops.
+        if (k.spellTarget == "tower" && y >= 22) b += 0.8f
+        else if (k.spellTarget == "troops" && st.enemies.count { e -> Math.abs(e.tx - x) <= 3 && Math.abs(e.ty - y) <= 4 } >= 2) b += 0.8f
+        return Math.max(-KNOW_CAP, Math.min(KNOW_CAP, b))
     }
 
+    private val KNOW_CAP = 3f
+    /** Time the tactical search may use for one decision; the best play found so far is used when it runs out. */
+    private val SOFT_BUDGET_NS = 300_000_000L
+    private val HARD_BUDGET_NS = 750_000_000L
     private var lastDecoyLeft = -1
     private val notDecoys = setOf("mortar", "x_bow", "goblin_drill", "elixir_collector")
 
@@ -898,7 +923,9 @@ class CrBrain(ctx: Context) {
         var best: CrPlay? = null
         var bestNet = 0f
         var bestNote = ""
-        for (i in ply) {
+        val searchStart = System.nanoTime()
+        var outOfTime = false
+        cardLoop@ for (i in ply) {
             val card = st.hand[i]!!
             val info = cards[card.name]!!
             // Flying attackers and a card that cannot hit the air: never.
@@ -921,6 +948,11 @@ class CrBrain(ctx: Context) {
                 }
                 if (st.towers["left_enemy_princess"] != 0f) cand.add(intArrayOf(3, 25))
                 if (st.towers["right_enemy_princess"] != 0f) cand.add(intArrayOf(14, 25))
+                // A spell that leaves troops behind (Graveyard, Goblin Barrel) is best next to a tower, not only on a unit.
+                if (info.spellDmg <= 0f && info.summons.isNotEmpty()) {
+                    if (st.towers["left_enemy_princess"] != 0f) cand.add(intArrayOf(3, 23))
+                    if (st.towers["right_enemy_princess"] != 0f) cand.add(intArrayOf(14, 23))
+                }
             } else {
                 val pre = listOf(
                     intArrayOf(5, 8), intArrayOf(5, 10), intArrayOf(5, 12), intArrayOf(12, 8), intArrayOf(12, 10), intArrayOf(12, 12),
@@ -971,6 +1003,11 @@ class CrBrain(ctx: Context) {
                 }
             }
             for (p in cand) {
+                val spent = System.nanoTime() - searchStart
+                if (spent > HARD_BUDGET_NS || (spent > SOFT_BUDGET_NS && best != null)) {
+                    outOfTime = true
+                    break@cardLoop
+                }
                 if (!seenKeys.add(p[1] * 18 + p[0])) continue   // each place is simulated once
                 if (slowTank && !threat && p[1] > 5) continue     // a slow tank never starts at the bridge
                 val w = copy(base)
@@ -1034,7 +1071,7 @@ class CrBrain(ctx: Context) {
             }
         }
         if (best != null) {
-            lastExplain = "مغز: $bestNote"
+            lastExplain = "مغز: $bestNote" + (if (outOfTime) " (زمان جستجو تمام شد)" else "")
             return best
         }
         if (threat) {

@@ -14,6 +14,10 @@ object CrBot {
     // Our own cards in the order they were played in this battle (for our own cycle).
     private val ownPlays = ArrayList<String>()
     private var failures = 0
+    /** After repeated read errors the bot pauses a few seconds and tries again (it used to switch itself off until a restart). */
+    private var pausedUntil = 0L
+    @Volatile private var lastReadMs = 0L
+    @Volatile private var lastThinkMs = 0L
     private var lastReadAt = 0L
     private var lastInBattle = false
     /** While a card-play gesture is on its way (about 0.2 s) nothing else is decided. */
@@ -100,6 +104,7 @@ object CrBot {
         val now = System.currentTimeMillis()
         // The play gesture (card + tile) is released by the Accessibility callback.
         if (now < inFlightUntil) return GameAction.Wait
+        if (now < pausedUntil) return GameAction.Wait
         if (now - lastReadAt < MIN_READ_MS) return if (lastInBattle) GameAction.Wait else null
         var v = vision
         if (v == null) {
@@ -118,12 +123,14 @@ object CrBot {
         val st0 = try { vv.read(frame) } catch (e: Throwable) {
             failures++
             if (failures >= 3) {
-                enabled = false
-                AdviceLog.error("خوانش تصویر چند بار خطا داد؛ لمس خودکار برای ایمنی متوقف شد: ${e.message}")
+                failures = 0
+                pausedUntil = now + 4000L
+                AdviceLog.error("خوانش تصویر چند بار خطا داد؛ ۴ ثانیه مکث و تلاش دوباره: ${e.message}")
             }
             return null
         }
         failures = 0
+        lastReadMs = System.currentTimeMillis() - now
         val st = CrDeckPlan.fillMissingBowler(st0, vv.data)
         lastInBattle = st.inBattle
         if (!st.inBattle) {
@@ -159,7 +166,7 @@ object CrBot {
                 null
             }
         }
-        val head = "کلش رویال محلی | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
+        val head = "کلش رویال محلی | ⏱ ${lastReadMs}+${lastThinkMs}ms | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
         val sig = st.handArt.joinToString(",")
         // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
@@ -176,17 +183,18 @@ object CrBot {
         val learned = if (CrPlayMemory.useLearned) CrPlayMemory.suggest(st) else null
         if (brain == null && CrPlayMemory.useBrain) brain = try { CrBrain(ctx) } catch (e: Throwable) { null }
         val b = if (CrPlayMemory.useBrain) brain else null
-        // Always evaluate the general tactical brain, including when a specialised deck plan is active.
-        // A deck plan is a preference, not a single point of failure: if it cannot find a legal/high-value
-        // move, the general simulator gets the same live state and may still find a safe defence or cycle.
-        val brainPlay = try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
-            AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
-            null
-        }
+        // The specialised deck plan has priority. The general brain (the expensive simulation) is evaluated only when the
+        // deck plan has no play, so the same live state still gets a second opinion without paying for both every time.
+        val thinkStart = System.currentTimeMillis()
         val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) {
             AdviceLog.error("تحلیل برنامهٔ دک ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         } } else null
+        val brainPlay = if (deckPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+            AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+            null
+        }
+        lastThinkMs = System.currentTimeMillis() - thinkStart
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
