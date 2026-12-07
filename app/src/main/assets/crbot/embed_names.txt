@@ -184,3 +184,11 @@ zappies
 ice_wizard
 ice_wizard
 ice_wizard
+goblinstein
+goblinstein
+goblinstein
+furnace
+furnace
+skeletons
+graveyard
+graveyard
