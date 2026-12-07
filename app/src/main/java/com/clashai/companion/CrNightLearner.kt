@@ -179,9 +179,33 @@ object CrNightLearner {
         prefs(ctx).edit().putString("userDeck", key).apply()
     }
 
+    /**
+     * The main deck of the simulator: Graveyard + Poison (Furnace, Ice Wizard, Knight, Poison, Barbarian Barrel, Skeletons,
+     * Goblin Hut, Graveyard). It stays the main deck whatever deck was seen in the last battle; a different one can be set with
+     * the preference "mainDeck" (card names separated by commas).
+     */
+    private val MAIN_DECK = listOf("furnace", "ice_wizard", "knight", "poison", "barbarian_barrel", "skeletons", "goblin_hut", "graveyard")
+
+    /** Popular ladder decks for the other side, so the main deck is not only trained against random piles of cards. */
+    private val META_DECKS = listOf(
+        listOf("hog_rider", "musketeer", "ice_golem", "ice_spirit", "skeletons", "cannon", "fireball", "the_log"),
+        listOf("golem", "night_witch", "baby_dragon", "lumberjack", "zap", "lightning", "mega_minion", "barbarian_barrel"),
+        listOf("lava_hound", "balloon", "mega_minion", "minions", "tombstone", "zap", "arrows", "guards"),
+        listOf("pekka", "battle_ram", "bandit", "royal_ghost", "electro_wizard", "zap", "poison", "magic_archer"),
+        listOf("royal_giant", "fisherman", "hunter", "lightning", "furnace", "the_log", "royal_delivery", "skeletons"),
+        listOf("x_bow", "tesla", "archers", "ice_golem", "skeletons", "knight", "fireball", "the_log"),
+        listOf("mega_knight", "bandit", "wall_breakers", "ice_spirit", "zap", "inferno_dragon", "goblin_gang", "minions"),
+        listOf("miner", "poison", "valkyrie", "knight", "bats", "skeletons", "goblin_gang", "the_log"),
+        listOf("goblin_barrel", "princess", "goblin_gang", "knight", "inferno_tower", "rocket", "the_log", "ice_spirit"),
+        listOf("ram_rider", "royal_ghost", "flying_machine", "zappies", "bomb_tower", "fireball", "arrows", "dart_goblin"),
+        listOf("giant", "dark_prince", "prince", "valkyrie", "musketeer", "zap", "fireball", "wizard"),
+        listOf("electro_giant", "zap", "lightning", "electro_wizard", "mother_witch", "night_witch", "guards", "cannon"),
+        listOf("graveyard", "poison", "knight", "ice_wizard", "barbarian_barrel", "skeletons", "tombstone", "bats")
+    )
+
     private fun userDeck(ctx: Context, pool: List<String>): List<String>? {
-        val raw = prefs(ctx).getString("userDeck", "") ?: ""
-        val names = raw.split(",").filter { it.isNotEmpty() }
+        val raw = prefs(ctx).getString("mainDeck", "") ?: ""
+        val names = if (raw.isEmpty()) MAIN_DECK else raw.split(",").filter { it.isNotEmpty() }
         val known = names.filter { it in pool }
         return if (known.size < 5) null else known.take(8)
     }
@@ -254,15 +278,20 @@ object CrNightLearner {
                 ev.aborted = true
                 return
             }
-            // In 40% of the pairs one side plays the user's own deck, so what is learned fits the deck that is really used.
+            // In 90% of the pairs one side plays the main deck (Graveyard + Poison), so what is learned fits the deck that is
+            // really used; the other side plays a real ladder deck (70%) or a random one.
             val random = champ.randomDeck(pool, rng)
-            val dA = if (mine != null && rng.nextFloat() < 0.4f) {
+            val dA = if (mine != null && rng.nextFloat() < 0.9f) {
                 // The known cards of the user's deck, the free places filled with random cards.
                 val d = ArrayList<String>(mine)
                 for (c in random) if (d.size < 8 && c !in d) d.add(c)
                 d
             } else random
-            val dB = champ.randomDeck(pool, rng)
+            var dB: List<String> = champ.randomDeck(pool, rng)
+            if (rng.nextFloat() < 0.7f) {
+                val meta = META_DECKS[rng.nextInt(META_DECKS.size)]
+                if (meta.all { it in pool }) dB = meta
+            }
             val r1 = chall.playSelfMatch(champ, data, dA, dB, rng.nextLong(), end)
             if (r1 == null) {
                 ev.aborted = true
