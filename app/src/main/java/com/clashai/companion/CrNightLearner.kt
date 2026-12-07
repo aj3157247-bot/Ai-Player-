@@ -292,6 +292,9 @@ object CrNightLearner {
             // These two play in the simulator with the numbers we give them; they must not reload the saved ones.
             champ.autoReloadTune = false
             chall.autoReloadTune = false
+            // Fast matches: a few seconds each instead of about fifteen, so each candidate gets enough games to be judged.
+            champ.fastMode = true
+            chall.fastMode = true
             var best = BrainTune.load(app)
             val pool = champ.selfPlayPool(data)
             if (pool.size < 14) return
@@ -331,19 +334,24 @@ object CrNightLearner {
             }
 
             while (!stopped() && System.currentTimeMillis() < end - 15_000L) {
-                val cand = best.mutate(rng, if (rng.nextBoolean()) 0.12f else 0.05f)
+                val cand = best.mutate(rng, if (rng.nextBoolean()) 0.18f else 0.07f)
                 champ.tune = best
                 chall.tune = cand
                 val ev = Eval()
-                evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p, mine)
-                // Promising: confirm it with another round before believing it.
-                if (!ev.aborted && ev.n >= PAIRS * 2 && ev.sum / ev.n >= 0.12f) {
+                // Sequential test: up to four rounds of games (48 matches). A candidate that is not ahead after two rounds
+                // is dropped; one that is still ahead after four is believed. (Before, 24 matches and a high first bar
+                // made nearly every candidate fail: 93 candidates, none accepted.)
+                for (round in 1..4) {
                     evalPairs(chall, champ, data, pool, rng, PAIRS, end, stopped, ev, p, mine)
+                    if (ev.aborted) break
+                    val mr = if (ev.n > 0) ev.sum / ev.n else 0f
+                    if (round >= 2 && mr < 0.04f) break
+                    if (round == 1 && mr < -0.05f) break
                 }
                 if (ev.aborted) break
                 val mean = if (ev.n > 0) ev.sum / ev.n else 0f
                 p.edit().putInt("candidates", p.getInt("candidates", 0) + 1).apply()
-                if (ev.n >= PAIRS * 4 && mean >= 0.08f) {
+                if (ev.n >= PAIRS * 8 && mean >= 0.08f) {
                     best = cand
                     BrainTune.save(app, best)
                     p.edit().putInt("accepted", p.getInt("accepted", 0) + 1).putFloat("lastMean", mean).apply()

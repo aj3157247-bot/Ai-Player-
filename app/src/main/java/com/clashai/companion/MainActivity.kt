@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -105,6 +106,17 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var useKnow by remember { mutableStateOf(CrKnowledge.useKnowledge(appCtx)) }
     var sourceText by remember { mutableStateOf("") }
     var knowText by remember { mutableStateOf(CrKnowledge.summary(appCtx)) }
+    var showKnow by remember { mutableStateOf(false) }
+    var neuralText by remember { mutableStateOf(CrNeural.summary(appCtx)) }
+    var neuralOn by remember { mutableStateOf(CrNeural.enabled(appCtx)) }
+    val policyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val msg = CrNeural.import(appCtx, uri)
+            neuralOn = CrNeural.enabled(appCtx)
+            neuralText = msg + "\n" + CrNeural.summary(appCtx)
+        }
+    }
+    var knowDump by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
             running = ScreenCaptureService.running
@@ -266,6 +278,23 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Button(onClick = { CrKnowledge.runNow(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("یادگیری همین الان (۸ دقیقه)") }
                         OutlinedButton(onClick = { CrKnowledge.clear(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("پاک کردن دانش") }
                         Text(knowText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { showKnow = !showKnow; if (showKnow) knowDump = CrKnowledge.dump(appCtx) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showKnow) "پنهان کردن آموخته‌ها" else "نمایش آنچه هوش مصنوعی آموخته")
+                        }
+                        if (showKnow) Text(knowDump, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("شبکهٔ آموزش‌دیده (آموزش میلیونی در Colab)", style = MaterialTheme.typography.titleMedium)
+                        Text("آموزش واقعی روی گوشی ممکن نیست؛ با پوشهٔ trainer در Colab/Kaggle (از مرورگر گوشی) میلیون‌ها بازی شبیه‌سازی می‌شود و فایل policy.json ساخته می‌شود. اینجا فقط وارد و اجرا می‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Text(neuralText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { policyPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("وارد کردن policy.json") }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Switch(checked = neuralOn, onCheckedChange = { CrNeural.setEnabled(appCtx, it); neuralOn = it; neuralText = CrNeural.summary(appCtx) })
+                            Text("به‌جای مغز تصمیم بگیرد")
+                        }
+                        OutlinedButton(onClick = { CrNeural.remove(appCtx); neuralOn = false; neuralText = CrNeural.summary(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("حذف شبکه") }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

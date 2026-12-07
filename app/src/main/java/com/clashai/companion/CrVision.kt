@@ -173,6 +173,8 @@ class CrVision(ctx: Context) {
         hp.clear()
         hpPending.clear()
         unseenSince.clear()
+        hpSeen.clear()
+        cardEmb = null
         lastTimer = -1
         lastOvertime = false
         opponent.reset()
@@ -288,6 +290,47 @@ class CrVision(ctx: Context) {
 
     private var pixelBuffer = IntArray(0)
 
+    /** Towers whose number was read at least once in this battle (the number is always shown while a tower stands). */
+    private val hpSeen = HashSet<String>()
+
+    // The five card pictures rarely change: the card model runs again only when one of them looks different.
+    private var cardSigs: Array<IntArray>? = null
+    private var cardEmb: FloatArray? = null
+    private var cardDim = 0
+    private var cardFrames = 0
+
+    private fun cardSig(c: Crop): IntArray {
+        val g = 6
+        val out = IntArray(g * g)
+        for (gy in 0 until g) for (gx in 0 until g) {
+            val x0 = gx * c.w / g
+            val x1 = Math.max(x0 + 1, (gx + 1) * c.w / g)
+            val y0 = gy * c.h / g
+            val y1 = Math.max(y0 + 1, (gy + 1) * c.h / g)
+            var s = 0
+            var n = 0
+            var y = y0
+            while (y < y1) {
+                var x = x0
+                while (x < x1) {
+                    val o = (y * c.w + x) * 3
+                    s += (c.bytes[o].toInt() and 255) + (c.bytes[o + 1].toInt() and 255) + (c.bytes[o + 2].toInt() and 255)
+                    n++
+                    x += 2
+                }
+                y += 2
+            }
+            out[gy * g + gx] = if (n == 0) 0 else s / (3 * n)
+        }
+        return out
+    }
+
+    private fun sigClose(a: IntArray, b: IntArray): Boolean {
+        var d = 0
+        for (i in a.indices) d += Math.abs(a[i] - b[i])
+        return d.toFloat() / a.size < 3f
+    }
+
     @Synchronized
     fun read(frame: Bitmap, replay: Boolean = false): CrState {
         val w = frame.width
@@ -329,15 +372,29 @@ class CrVision(ctx: Context) {
         val cardCrops = cardRefs.map { crop(px, w, h, it, CrGeo.bottom(it, w, h)) }
         val mh = cardModel.inH
         val mw = cardModel.inW
-        val batch = ByteArray(5 * mh * mw * 3)
-        for (i in 0 until 5) {
-            val c = cardCrops[i]
-            val r = CrImg.resize(c.bytes, c.w, c.h, mw, mh)
-            System.arraycopy(r, 0, batch, i * mh * mw * 3, r.size)
+        val sigs = Array(5) { cardSig(cardCrops[it]) }
+        val oldSigs = cardSigs
+        var emb: FloatArray? = cardEmb
+        var dim = cardDim
+        val same = oldSigs != null && emb != null && cardFrames < 10 && (0 until 5).all { sigClose(sigs[it], oldSigs[it]) }
+        if (same) {
+            cardFrames++
+        } else {
+            val batch = ByteArray(5 * mh * mw * 3)
+            for (i in 0 until 5) {
+                val c = cardCrops[i]
+                val r = CrImg.resize(c.bytes, c.w, c.h, mw, mh)
+                System.arraycopy(r, 0, batch, i * mh * mw * 3, r.size)
+            }
+            val res = cardModel.run(batch, 5, mh, mw)
+            emb = res.first
+            dim = res.second[1].toInt()
+            cardEmb = emb
+            cardDim = dim
+            cardSigs = sigs
+            cardFrames = 0
         }
-        val (emb, eshape) = cardModel.run(batch, 5, mh, mw)
-        val dim = eshape[1].toInt()
-        val names = assignCards(emb, dim)
+        val names = assignCards(emb!!, dim)
         val hand = ArrayList<CrCard?>()
         val handArt = ArrayList<String>()
         val ready = BooleanArray(4)
@@ -369,6 +426,7 @@ class CrVision(ctx: Context) {
             if (reading != null && (princess || bar)) {
                 val v = reading.toFloat()
                 unseenSince.remove(name)
+                if (princess) hpSeen.add(name)
                 if (last < 0f) {
                     hp[name] = v
                 } else if (v < last) {
@@ -378,10 +436,17 @@ class CrVision(ctx: Context) {
                     } else hpPending[name] = v
                 }
             } else if (princess) {
-                if (padSeen) unseenSince.remove(name)
+                // The number is always shown while a tower stands (even at full hit points). A tower whose number was read
+                // before and whose number area is now completely empty has fallen: the old colour test could not see that
+                // for the enemy towers (the red lane stays), so the bot never noticed a destroyed enemy tower. A number
+                // that is only unsure (low confidence) still counts as a standing tower.
+                val textPresent = hpReads[i].first.isNotEmpty()
+                val known = name in hpSeen
+                val gone = if (known) !textPresent else !padSeen
+                if (!gone) unseenSince.remove(name)
                 else {
                     val since = unseenSince.getOrPut(name) { now }
-                    if (now - since >= 2000L) hp[name] = 0f
+                    if (now - since >= (if (known) 3000L else 2000L)) hp[name] = 0f
                 }
             }
         }

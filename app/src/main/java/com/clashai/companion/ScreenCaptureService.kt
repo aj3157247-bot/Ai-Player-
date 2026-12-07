@@ -79,9 +79,17 @@ class ScreenCaptureService : Service() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
+        var width = metrics.widthPixels
+        var height = metrics.heightPixels
         val density = metrics.densityDpi
+        // The bot reads the screen at about 720 pixels wide (the size its models were made for) instead of the full 1080:
+        // far fewer pixels to copy and average each frame. Everything it computes is relative to the frame size and every
+        // touch is a fraction of the real screen, so nothing else changes. The learning modes keep the full size.
+        if (CrMode.current == CrRunMode.PLAY && width > 760) {
+            val k = 720f / width
+            width = 720
+            height = Math.round(height * k / 2f) * 2
+        }
         worker = HandlerThread("AiPlayerFrames").also { it.start() }
         handler = Handler(worker!!.looper)
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)

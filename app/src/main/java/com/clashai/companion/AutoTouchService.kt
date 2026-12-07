@@ -170,10 +170,18 @@ class AutoTouchService : AccessibilityService() {
         showMarker(a.tileX, a.tileY, a.label)
         val cardPath = Path().apply { moveTo(cx, cy) }
         val tilePath = Path().apply { moveTo(tx, ty) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(cardPath, 0, TAP_MS))
-            .addStroke(GestureDescription.StrokeDescription(tilePath, TAP_MS + CARD_TO_TILE_GAP_MS, TAP_MS))
-            .build()
+        val gesture = if (dragMode) {
+            val drag = Path().apply {
+                moveTo(cx, cy)
+                lineTo(tx, ty)
+            }
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(drag, 0, 300L)).build()
+        } else {
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(cardPath, 0, TAP_MS))
+                .addStroke(GestureDescription.StrokeDescription(tilePath, TAP_MS + CARD_TO_TILE_GAP_MS, TAP_MS))
+                .build()
+        }
         val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 AdviceLog.info("کارت گذاشته شد: ${a.label}")
@@ -235,8 +243,11 @@ class AutoTouchService : AccessibilityService() {
         }
 
         /** Pause between the card tap and the tile tap inside one play gesture. */
-        private const val TAP_MS = 40L
-        private const val CARD_TO_TILE_GAP_MS = 110L
+        private const val TAP_MS = 55L
+        private const val CARD_TO_TILE_GAP_MS = 130L
+
+        /** When card taps keep failing, the bot switches to dragging the card onto the tile (one gesture) and back. */
+        @Volatile var dragMode: Boolean = false
 
         fun perform(action: GameAction): Boolean {
             if (CrMode.learning) return false   // learning never plays cards

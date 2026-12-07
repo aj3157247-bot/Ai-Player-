@@ -16,9 +16,23 @@ class CrModel(private val env: OrtEnvironment, bytes: ByteArray) {
     val inW: Int
 
     init {
-        val opts = OrtSession.SessionOptions()
-        opts.setIntraOpNumThreads(4)
-        session = env.createSession(bytes, opts)
+        // XNNPACK runs the convolutions much faster on phone CPUs. If this build of the runtime has no XNNPACK (or the model
+        // does not load with it) the plain CPU session is used, exactly as before.
+        var created: OrtSession? = null
+        try {
+            val fast = OrtSession.SessionOptions()
+            fast.setIntraOpNumThreads(4)
+            fast.addXnnpack(mapOf("intra_op_num_threads" to "4"))
+            created = env.createSession(bytes, fast)
+        } catch (_: Throwable) {
+            created = null
+        }
+        if (created == null) {
+            val opts = OrtSession.SessionOptions()
+            opts.setIntraOpNumThreads(4)
+            created = env.createSession(bytes, opts)
+        }
+        session = created!!
         inName = session.inputNames.iterator().next()
         val shape = (session.inputInfo[inName]!!.info as TensorInfo).shape
         inH = shape[1].toInt()

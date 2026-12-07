@@ -36,7 +36,9 @@ class CardKnow(
     /** any | defense_first | push_only */
     val playWhen: String = "any",
     /** For spells: any | tower | troops */
-    val spellTarget: String = "any"
+    val spellTarget: String = "any",
+    /** How this card fares against / when answering an opponent card: -2 (loses badly) .. 2 (counters it very well). */
+    val vs: Map<String, Int> = emptyMap()
 )
 
 /**
@@ -180,7 +182,8 @@ object CrKnowledge {
                     e.optString("tip", ""),
                     e.optInt("min_elixir", 0).coerceIn(0, 10),
                     e.optString("play_when", "any"),
-                    e.optString("spell_target", "any")
+                    e.optString("spell_target", "any"),
+                    vsMap(e.optJSONObject("vs"))
                 )
             }
         } catch (_: Throwable) {
@@ -327,6 +330,63 @@ object CrKnowledge {
     }
 
     /** Only checked data gets in: known role and place words, real card names, a short tip. */
+    private fun vsMap(o: JSONObject?): Map<String, Int> {
+        if (o == null) return emptyMap()
+        val out = HashMap<String, Int>()
+        val it = o.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            out[k] = o.optInt(k, 0).coerceIn(-2, 2)
+        }
+        return out
+    }
+
+    private fun cleanVs(o: JSONObject?, valid: Set<String>): JSONObject {
+        val out = JSONObject()
+        if (o == null) return out
+        var n = 0
+        val it = o.keys()
+        while (it.hasNext() && n < 12) {
+            val k = norm(it.next())
+            if (k in valid) {
+                out.put(k, o.optInt(k, 0).coerceIn(-2, 2))
+                n++
+            }
+        }
+        return out
+    }
+
+    /** Everything the teacher has taught, one card per line, for the screen: what the bot really knows. */
+    fun dump(ctx: Context): String {
+        val f = File(ctx.applicationContext.filesDir, FILE)
+        if (!f.exists()) return "هنوز چیزی یاد گرفته نشده است."
+        return try {
+            val o = JSONObject(f.readText())
+            val names = ArrayList<String>()
+            val ks = o.keys()
+            while (ks.hasNext()) names.add(ks.next())
+            names.sort()
+            val sb = StringBuilder()
+            for (n in names) {
+                val e = o.optJSONObject(n) ?: continue
+                sb.append("• ").append(n).append(" — ").append(e.optString("role", "")).append(" | حمله: ").append(e.optString("attack_place", "any"))
+                    .append(" | دفاع: ").append(e.optString("defense_place", "any"))
+                val c = e.optJSONArray("counters")
+                if (c != null && c.length() > 0) sb.append(" | ضدش: ").append(list(c).joinToString(","))
+                val g = e.optJSONArray("good_against")
+                if (g != null && g.length() > 0) sb.append(" | قوی در برابر: ").append(list(g).joinToString(","))
+                val v = e.optJSONObject("vs")
+                if (v != null && v.length() > 0) sb.append(" | جدول: ").append(v.length()).append(" حریف")
+                val tip = e.optString("tip", "")
+                if (tip.isNotEmpty()) sb.append("\n   ").append(tip)
+                sb.append("\n")
+            }
+            if (sb.isEmpty()) "هنوز چیزی یاد گرفته نشده است." else sb.toString()
+        } catch (_: Throwable) {
+            "خواندن دانش ناموفق بود."
+        }
+    }
+
     private fun sanitize(o: JSONObject, valid: Set<String>, source: String): JSONObject {
         val role = norm(o.optString("role", "support")).let { if (it in ROLES) it else "support" }
         val att = norm(o.optString("attack_place", "any")).let { if (it in ATTACK) it else "any" }
@@ -342,6 +402,7 @@ object CrKnowledge {
             .put("min_elixir", o.optInt("min_elixir", 0).coerceIn(0, 10))
             .put("play_when", norm(o.optString("play_when", "any")).let { if (it in WHEN) it else "any" })
             .put("spell_target", norm(o.optString("spell_target", "any")).let { if (it in SPELL_TARGET) it else "any" })
+            .put("vs", cleanVs(o.optJSONObject("vs"), valid))
             .put("src", source)
             .put("t", System.currentTimeMillis())
     }
@@ -423,6 +484,8 @@ object CrKnowledge {
         "min_elixir, integer 0-10: the elixir to hold before playing it on offence when nothing threatens (0 = no rule); " +
         "play_when (any|defense_first|push_only): when it is best played; " +
         "spell_target (any|tower|troops): for spells, where they do the most (tower = Graveyard-like cards, troops = a crowd); " +
+        "vs, an object that maps up to 12 valid opponent card names to an integer from -2 to 2: how this card fares when it " +
+        "has to answer or face that card (2 = counters it very well, 0 = even, -2 = loses badly); " +
         "tip, one short sentence in Persian on how to use it (max 200 characters)."
 
     /** A lesson younger than this is not asked for again by the automatic sessions. */

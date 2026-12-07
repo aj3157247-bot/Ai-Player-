@@ -36,6 +36,9 @@ class CrBrain(ctx: Context) {
     // The live bot picks up new numbers from the night learning without a restart (checked every 30 seconds).
     private val appCtx: Context = ctx.applicationContext
     @Volatile var autoReloadTune = true
+
+    /** Offline self-play: a shorter look ahead and fewer places per card, so one match takes a few seconds instead of fifteen. */
+    @Volatile var fastMode = false
     private var tuneCheckedAt = 0L
     private var tuneStamp = BrainTune.stamp(ctx)
 
@@ -786,6 +789,22 @@ class CrBrain(ctx: Context) {
         } else if (st.allies.any { a -> a.unit.name in k.bestWith || (unitCards[a.unit.name]?.any { it in k.bestWith } == true) }) {
             b += 0.6f
         }
+        // The taught table of how this card fares against each opposing card (the cards behind the units on the field).
+        if (threat && k.vs.isNotEmpty() && group.isNotEmpty()) {
+            val cardsOnField = HashSet<String>()
+            for (d in group) {
+                val cs = unitCards[d.unit.name]
+                if (cs != null) cardsOnField.addAll(cs) else cardsOnField.add(d.unit.name)
+            }
+            var sum = 0
+            var n = 0
+            for (c in cardsOnField) {
+                val v = k.vs[c] ?: continue
+                sum += v
+                n++
+            }
+            if (n > 0) b += 0.6f * sum / n
+        }
         // When to play it: only with enough elixir, only to defend, only to push.
         if (!threat && k.minElixir > st.elixir) b -= 0.35f * (k.minElixir - st.elixir)
         when (k.playWhen) {
@@ -798,6 +817,7 @@ class CrBrain(ctx: Context) {
         return Math.max(-KNOW_CAP, Math.min(KNOW_CAP, b))
     }
 
+    private val siegeNames = setOf("x_bow", "mortar")
     private val KNOW_CAP = 3f
     /** Time the tactical search may use for one decision; the best play found so far is used when it runs out. */
     private val SOFT_BUDGET_NS = 300_000_000L
@@ -920,7 +940,8 @@ class CrBrain(ctx: Context) {
         if (ply.isEmpty()) return null
         val m = levelOf(st)
         val base = buildWorld(st, m)
-        val threats = st.enemies.filter { it.ty <= 18 || (it.ty <= 23 && it.unit.name in fastNames) }
+        // An X-Bow or Mortar they put down at their bridge is a threat too: it out-ranges our princess tower and wears it down.
+        val threats = st.enemies.filter { it.ty <= 18 || (it.ty <= 23 && it.unit.name in fastNames) || (it.unit.name in siegeNames && it.ty <= 26) }
         val threat = threats.isNotEmpty()
         val group: List<CrDet> = if (threat) mainGroup(threats) else emptyList()
         val dbl = st.overtime || (st.timeLeft in 0..60)
@@ -933,9 +954,15 @@ class CrBrain(ctx: Context) {
         val prof = opp?.profile
         val spendWindow = prof != null && !threat && prof.recentSpend >= 5f && enemyElixir <= 5f
         val pushLeft = !(prof?.recentLeft ?: false)
-        if (!threat && st.elixir < reserve) return null
+        // A light hand (a cycle deck) needs less in reserve: with an average cost of 3, six elixir held back meant never attacking.
+        var costSum = 0
+        var costN = 0
+        for (i in 0..3) { val c = st.hand[i] ?: continue; costSum += c.cost; costN++ }
+        val handAvg = if (costN == 0) 4f else costSum.toFloat() / costN
+        val reserveEff = Math.min(reserve, Math.max(2.5f, handAvg * 1.6f))
+        if (!threat && st.elixir < reserveEff) return null
         val baseRun = copy(base)
-        run(baseRun, 8f, m)
+        run(baseRun, if (fastMode) 5f else 8f, m)
         val baseScore = score(baseRun)
 
         val tiles = CrActions.placeableTiles(st)
@@ -980,10 +1007,36 @@ class CrBrain(ctx: Context) {
             val cand = ArrayList<IntArray>()
             if (info.type == "spell") {
                 val seen = HashSet<Int>()
+                val pts = ArrayList<FloatArray>()
                 for (e in st.enemies) {
-                    val cy = (e.ty - 1).coerceIn(0, 31)
-                    if (seen.add(cy * 18 + e.tx)) cand.add(intArrayOf(e.tx, cy))
-                    if (cand.size >= 6) break
+                    pts.add(floatArrayOf(e.tx.toFloat(), (e.ty - 1).toFloat()))
+                    if (pts.size >= 10) break
+                }
+                fun addCentre(x: Float, y: Float) {
+                    val cx = Math.round(x).coerceIn(0, 17)
+                    val cy = Math.round(y).coerceIn(0, 31)
+                    if (seen.add(cy * 18 + cx)) cand.add(intArrayOf(cx, cy))
+                }
+                for (q in pts) addCentre(q[0], q[1])
+                if (info.spellDmg > 0f) {
+                    // The best Poison / Fireball / Arrows spot covers as many of their cards as possible: try the middle of
+                    // every pair and the middle of the group around each unit, not only the position of single units.
+                    for (a in pts.indices) {
+                        var sx = 0f
+                        var sy = 0f
+                        var n = 0
+                        for (b in pts.indices) {
+                            val dx = pts[a][0] - pts[b][0]
+                            val dy = pts[a][1] - pts[b][1]
+                            if (Math.sqrt((dx * dx + dy * dy).toDouble()) <= info.spellR) {
+                                sx += pts[b][0]
+                                sy += pts[b][1]
+                                n++
+                            }
+                            if (b > a && Math.sqrt((dx * dx + dy * dy).toDouble()) <= 2f * info.spellR - 1f) addCentre((pts[a][0] + pts[b][0]) / 2f, (pts[a][1] + pts[b][1]) / 2f)
+                        }
+                        if (n >= 2) addCentre(sx / n, sy / n)
+                    }
                 }
                 if (st.towers["left_enemy_princess"] != 0f) cand.add(intArrayOf(3, 25))
                 if (st.towers["right_enemy_princess"] != 0f) cand.add(intArrayOf(14, 25))
@@ -1041,6 +1094,16 @@ class CrBrain(ctx: Context) {
                     if ((sy * 18 + sx) in tileSet) cand.add(intArrayOf(sx, sy))
                 }
             }
+            if (fastMode && cand.size > 8) {
+                val keep = ArrayList<IntArray>()
+                var q = 0
+                while (q < cand.size && keep.size < 8) {
+                    keep.add(cand[q])
+                    q += if (cand.size > 16) 2 else 1
+                }
+                cand.clear()
+                cand.addAll(keep)
+            }
             for (p in cand) {
                 val spent = System.nanoTime() - searchStart
                 if (spent > HARD_BUDGET_NS || (spent > SOFT_BUDGET_NS && best != null)) {
@@ -1054,7 +1117,7 @@ class CrBrain(ctx: Context) {
                 if (info.type == "spell" && info.spellDmg > 0f && card.cost >= 4 && p[1] < 22 && !spellWorthIt(card.name, info, card.cost, st, p)) continue
                 val w = copy(base)
                 if (!spawnCard(w, card.name, p[0] + 0.5f, p[1] + 0.5f, m)) continue
-                run(w, 8f, m)
+                run(w, if (fastMode) 5f else 8f, m)
                 // A unit that stays alive is worth half its cost by the score; a spell leaves nothing behind.
                 var net = score(w) - baseScore - (if (info.type == "spell") 0.8f else 0.5f) * card.cost
                 // The counter: a card that beats what is coming gains, one that cannot even hit it loses.
@@ -1106,7 +1169,10 @@ class CrBrain(ctx: Context) {
                     }
                 }
                 // Spending elixir with nothing to answer needs a real gain.
-                val need = 0.1f * card.cost + (if (threat) tune.needThreat else if (punish) tune.needPunish else tune.needSingle)
+                val needBase = if (threat) tune.needThreat else if (punish) tune.needPunish else tune.needSingle
+                // A 1-elixir card can hardly win a full margin in the simulator; the bar grows with the cost.
+                val needScale = if (threat) 1f else Math.min(1f, 0.35f + card.cost / 5f)
+                val need = 0.1f * card.cost + needBase * needScale
                 if (net >= need && net > bestNet) {
                     bestNet = net
                     best = CrPlay(i, p[0], p[1], (if (threat) "دفاع مغز " else "حمله مغز ") + card.name)
@@ -1122,7 +1188,61 @@ class CrBrain(ctx: Context) {
             val forced = defend(st, ply, group, m, tileSet)
             if (forced != null) return forced
         }
+        // Elixir must not overflow: at (nearly) full elixir something useful is played even when no single play beat the
+        // simulator's bar. A cycle deck used to stand at 10 elixir for minutes while its hand was full.
+        if (st.elixir >= (if (dbl) 8f else 9f)) {
+            val idle = idlePlay(st, ply, tileSet, enemyElixir, pushLeft)
+            if (idle != null) {
+                lastExplain = "مغز: جلوگیری از هدررفت اکسیر (" + idle.note + ")"
+                return idle
+            }
+        }
         lastExplain = "مغز: بازی نکردن بهتر است"
+        return null
+    }
+
+    /**
+     * What to play at full elixir when nothing else was worth it: a finishing spell on the weaker tower (Graveyard),
+     * else the heavier troop behind that tower (a push), else a cheap card to cycle, else a building.
+     */
+    private fun idlePlay(st: CrState, ply: List<Int>, tiles: Set<Int>, enemyElixir: Float, pushLeft: Boolean): CrPlay? {
+        val lh = st.towers["left_enemy_princess"] ?: -1f
+        val rh = st.towers["right_enemy_princess"] ?: -1f
+        val leftAlive = lh != 0f
+        val rightAlive = rh != 0f
+        val goLeft = if (leftAlive && rightAlive) (if (lh >= 0f && rh >= 0f && lh != rh) lh < rh else pushLeft) else leftAlive
+        val laneX = if (goLeft) 3 else 14
+        for (i in ply) {
+            val c = st.hand[i] ?: continue
+            val info = cards[c.name] ?: continue
+            if (info.type == "spell" && info.spellDmg <= 0f && info.summons.isNotEmpty() && (leftAlive || rightAlive) &&
+                (enemyElixir <= 7f || st.elixir >= 10f)) {
+                return CrPlay(i, laneX, 25, "حمله مغز " + c.name + " (روی تاور ضعیف‌تر)")
+            }
+        }
+        var heavy = -1
+        var cheap = -1
+        var building = -1
+        for (i in ply) {
+            val c = st.hand[i] ?: continue
+            val info = cards[c.name] ?: continue
+            if (info.type == "troop") {
+                if (c.cost in 3..5 && (heavy < 0 || c.cost > st.hand[heavy]!!.cost)) heavy = i
+                if (c.cost <= 2 && (cheap < 0 || c.cost < st.hand[cheap]!!.cost)) cheap = i
+            } else if (info.type == "building" && c.cost <= 5 && building < 0) building = i
+        }
+        if (heavy >= 0) {
+            val t = nearestTile(laneX, 4, tiles)
+            if (t != null) return CrPlay(heavy, t[0], t[1], "حمله مغز " + st.hand[heavy]!!.name + " (پشت تاور)")
+        }
+        if (cheap >= 0) {
+            val t = nearestTile(laneX, 11, tiles)
+            if (t != null) return CrPlay(cheap, t[0], t[1], "حمله مغز " + st.hand[cheap]!!.name + " (چرخش)")
+        }
+        if (building >= 0) {
+            val t = nearestTile(9, 8, tiles)
+            if (t != null) return CrPlay(building, t[0], t[1], "حمله مغز " + st.hand[building]!!.name + " (ساختمان)")
+        }
         return null
     }
 
@@ -1135,7 +1255,7 @@ class CrBrain(ctx: Context) {
         val out = ArrayList<String>()
         for ((name, c) in cards) {
             if (!data.cards.containsKey(name)) continue
-            val ok = if (c.type == "spell") c.spellDmg > 0f else c.summons.any { it.first.isNotEmpty() && units.containsKey(it.first) }
+            val ok = if (c.type == "spell") (c.spellDmg > 0f || c.summons.any { it.first.isNotEmpty() && units.containsKey(it.first) }) else c.summons.any { it.first.isNotEmpty() && units.containsKey(it.first) }
             if (ok) out.add(name)
         }
         out.sort()

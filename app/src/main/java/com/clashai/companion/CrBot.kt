@@ -16,6 +16,12 @@ object CrBot {
     private var failures = 0
     /** After repeated read errors the bot pauses a few seconds and tries again (it used to switch itself off until a restart). */
     private var pausedUntil = 0L
+    private var verifyAt = 0L
+    private var failStreak = 0
+    private var okPlays = 0
+    private var failPlays = 0
+    private var lastSt: CrState? = null
+    private var resultDone = false
     @Volatile private var lastReadMs = 0L
     @Volatile private var lastThinkMs = 0L
     private var lastReadAt = 0L
@@ -137,11 +143,16 @@ object CrBot {
         val st = CrDeckPlan.fillMissingBowler(st0, vv.data)
         lastInBattle = st.inBattle
         if (!st.inBattle) {
-            if (wasInBattle) { vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false }
+            if (wasInBattle) {
+                autoResult(lastSt)
+                vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
+            }
             synchronized(judging) { judging.clear() }
             return null
         }
+        if (!wasInBattle) resultDone = false
         wasInBattle = true
+        lastSt = st
         // A new battle starts without a non-battle frame in between: the timer jumps up.
         if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); ownPlays.clear() }
         prevTimeLeft = st.timeLeft
@@ -169,8 +180,24 @@ object CrBot {
                 null
             }
         }
-        val head = "کلش رویال محلی | ⏱ ${lastReadMs}+${lastThinkMs}ms | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
+        val head = "کلش رویال محلی | ⏱ ${lastReadMs}+${lastThinkMs}ms | لمس ✓$okPlays ✗$failPlays ${if (AutoTouchService.dragMode) "کشیدن" else "ضربه"} | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
         val sig = st.handArt.joinToString(",")
+        // Did the last play really go down? If taps keep failing the bot changes its gesture (tap-tap <-> drag).
+        if (verifyAt != 0L && now - verifyAt >= 1500L) {
+            if (sig == lastHandSig && st.elixir >= lastElixir) {
+                failStreak++
+                failPlays++
+                if (failStreak >= 2) {
+                    AutoTouchService.dragMode = !AutoTouchService.dragMode
+                    failStreak = 0
+                    AdviceLog.info("کارت نشست نکرد؛ روش لمس عوض شد: " + (if (AutoTouchService.dragMode) "کشیدن کارت" else "ضربه روی کارت و زمین"))
+                }
+            } else {
+                failStreak = 0
+                okPlays++
+            }
+            verifyAt = 0L
+        }
         // After a play, wait only until the hand or the elixir shows that the card really went down.
         if (now < noPlayUntil && sig == lastHandSig && st.elixir >= lastElixir) {
             AdviceLog.info("$head | منتظر اثر حرکت")
@@ -193,7 +220,16 @@ object CrBot {
             AdviceLog.error("تحلیل برنامهٔ دک ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         } } else null
-        val brainPlay = if (deckPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+        // The offline-trained neural policy (trainer folder), when installed and switched on, decides instead of the brain.
+        val neuralOn = CrNeural.isOn(ctx)
+        val neuralPlay = if (neuralOn && deckPlay == null) try {
+            val nb = brain ?: CrBrain(ctx).also { brain = it }
+            CrNeural.choose(st, enemyElixir, nb)
+        } catch (e: Throwable) {
+            AdviceLog.error("شبکهٔ آموزش‌دیده ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+            null
+        } else null
+        val brainPlay = if (deckPlay != null || neuralOn) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
             AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         }
@@ -205,10 +241,10 @@ object CrBot {
         val policyAllowed = !(b != null && threatNow && st.elixir < 9)
         // Priority: specialised deck plan -> general tactical simulation -> validated learned placement -> safe policy.
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
-        val play = deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
-            (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
+        val play = if (neuralOn && deckPlay == null) neuralPlay else (deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+            (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null))
         if (play == null) {
-            AdviceLog.info("$head | صبر" + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
+            AdviceLog.info("$head | صبر" + (if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait
         }
         if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) {
@@ -243,12 +279,50 @@ object CrBot {
         lessonCandidate = if (chosenCard.anywhere) null else Judge(chosenCard, lessonKey, now, threatMap(st), towerSum(st, true), towerSum(st, false))
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         noPlayUntil = now + 900L
+        verifyAt = now
         inFlightUntil = now + 600L
         vv.holdBlockedUntil = now + 1800L
         AdviceLog.info("$head | انتخاب ${chosenCard.name} | ${play.note} | ${b?.lastExplain ?: ""} | ارسال یک‌جای لمس کارت و زمین")
         return GameAction.Play(card[0], card[1], tile[0], tile[1], "${chosenCard.name} ← ${play.note}")
     }
 
+
+    /**
+     * The result of a battle, worked out from the last frame (crowns, then tower hit points), goes to the win/loss
+     * memory by itself. Only when the battle really ended (little time left, overtime, or a three-crown win).
+     */
+    private fun autoResult(last: CrState?) {
+        if (last == null || resultDone) return
+        resultDone = true
+        fun crowns(prefix: String): Int {
+            var c = 0
+            for (side in listOf("left_", "right_")) if (last.towers[side + prefix + "_princess"] == 0f) c++
+            if (last.towers[prefix + "_king"] == 0f) c += 3
+            return c
+        }
+        val mine = crowns("enemy")      // enemy towers that fell are our crowns
+        val theirs = crowns("ally")
+        val ended = last.timeLeft in 0..15 || last.overtime || mine >= 3 || theirs >= 3
+        if (!ended) return
+        val won: Boolean
+        if (mine != theirs) {
+            won = mine > theirs
+        } else {
+            fun sum(prefix: String): Float {
+                var s = 0f
+                for (n in listOf("left_" + prefix + "_princess", "right_" + prefix + "_princess", prefix + "_king")) {
+                    val v = last.towers[n] ?: -1f
+                    s += if (v < 0f) 3052f else v
+                }
+                return s
+            }
+            val a = sum("ally")
+            val e = sum("enemy")
+            if (Math.abs(a - e) < 50f) return
+            won = a > e
+        }
+        try { CrLearning.finishMatch(won) } catch (_: Throwable) { }
+    }
 
     /** Reset all per-session/per-battle memory so a newly selected deck is never constrained by the previous one. */
     @Synchronized
