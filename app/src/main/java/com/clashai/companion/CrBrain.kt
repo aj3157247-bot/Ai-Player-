@@ -1173,7 +1173,8 @@ class CrBrain(ctx: Context) {
                 // A 1-elixir card can hardly win a full margin in the simulator; the bar grows with the cost.
                 val needScale = if (threat) 1f else Math.min(1f, 0.35f + card.cost / 5f)
                 val need = 0.1f * card.cost + needBase * needScale
-                if (net >= need && net > bestNet) {
+                // Graveyard is only for their side; the 8 second simulation sometimes liked it as a "defence".
+                if (net >= need && net > bestNet && !(card.name == "graveyard" && p[1] < 17)) {
                     bestNet = net
                     best = CrPlay(i, p[0], p[1], (if (threat) "دفاع مغز " else "حمله مغز ") + card.name)
                     bestNote = card.name + " (" + p[0] + "," + p[1] + ") +" + "%.1f".format(net) + (if (judged) " خطر پاسخ %.1f".format(risk) else "")

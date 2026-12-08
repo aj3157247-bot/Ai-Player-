@@ -77,6 +77,8 @@ object CrBot {
         }
     }
     private var noPlayUntil = 0L
+    /** When the last card was sent to the screen. */
+    private var lastSentAt = 0L
     private var lastHandSig = ""
     private var lastElixir = 0
     private var wasInBattle = false
@@ -267,6 +269,12 @@ object CrBot {
             AdviceLog.info("$head | ${chosenCard.name} در این وضعیت قبلاً شکست خورده؛ حرکت رد شد")
             return GameAction.Wait
         }
+        // The screen is read about a second late: without a pause the bot throws several cards at one threat
+        // and is left with no elixir.
+        if (now - lastSentAt < 2200L) {
+            AdviceLog.info("$head | مکث کوتاه بعد از کارت قبلی")
+            return GameAction.Wait
+        }
         val card = CrGeo.handCenter(play.handIndex, frame.width, frame.height)
         val tile = CrGeo.tileCenter(play.tx, play.ty, frame.width, frame.height)
         if (card.any { !it.isFinite() || it !in 0.02f..0.98f } || tile.any { !it.isFinite() || it !in 0.02f..0.98f }) {
@@ -279,6 +287,7 @@ object CrBot {
         lessonCandidate = if (chosenCard.anywhere) null else Judge(chosenCard, lessonKey, now, threatMap(st), towerSum(st, true), towerSum(st, false))
         pendingLearning = PendingLearning(chosenCard.name, role, st.ownDeck.toList(), st.opponentCards.toList(), st.elixir, st.enemies.size)
         noPlayUntil = now + 900L
+        lastSentAt = now
         verifyAt = now
         inFlightUntil = now + 600L
         vv.holdBlockedUntil = now + 1800L
