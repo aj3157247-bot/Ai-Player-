@@ -101,7 +101,9 @@ class ScreenCaptureService : Service() {
                 image.close()
                 handler?.post {
                     try {
-                        if (CrMode.learning) {
+                        if (CrMode.current == CrRunMode.RECORD) {
+                            if (running) CrRecorder.add(this@ScreenCaptureService, bitmap)
+                        } else if (CrMode.learning) {
                             CrObserver.observe(bitmap, CrMode.current)
                         } else if (CrBot.enabled) {
                             val action = CrBot.decide(bitmap)
@@ -165,6 +167,8 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         running = false
         CrObserver.stop()
+        CrRecorder.stop()
+        AutoTouchService.setLearningBadge(false, "")
         CrMode.current = CrRunMode.PLAY
         CrBot.enabled = false
         CrBot.cancelPendingTouch()

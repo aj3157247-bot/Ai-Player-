@@ -1,0 +1,130 @@
+package com.aiplayer.companion
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Environment
+import android.os.SystemClock
+import android.provider.MediaStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Records the user's own game for calibrating the simulator: a screenshot about every 300 ms plus what the
+ * vision read from it. Never touches the screen. Saved as zip parts (small enough to upload) in Downloads/AiPlayer.
+ */
+object CrRecorder {
+    private const val EVERY_MS = 300L
+    private const val PART_BYTES = 20L * 1024 * 1024
+    private var zip: ZipOutputStream? = null
+    private var file: File? = null
+    private var ctx: Context? = null
+    private val states = StringBuilder()
+    private var session = 0L
+    private var part = 0
+    private var frames = 0
+    private var bytes = 0L
+    private var lastAt = 0L
+
+    @Synchronized
+    fun add(context: Context, frame: Bitmap) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAt < EVERY_MS) return
+        lastAt = now
+        ctx = context.applicationContext
+        if (session == 0L) session = System.currentTimeMillis()
+        if (zip == null) open()
+
+        val w = minOf(540, frame.width)
+        val small = Bitmap.createScaledBitmap(frame, w, frame.height * w / frame.width, true)
+        val jpg = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 65, jpg)
+        if (small !== frame) small.recycle()
+        val name = "f%06d.jpg".format(frames++)
+        put(name, jpg.toByteArray())
+
+        // The vision may be wrong; the pictures are the truth and this shows where it fails.
+        val o = JSONObject().put("f", name).put("ms", now).put("w", frame.width).put("h", frame.height)
+        try {
+            CrBot.visionFor(ctx!!)?.read(frame, false)?.let { s ->
+                o.put("battle", s.inBattle).put("elixir", s.elixir).put("time", s.timeLeft).put("overtime", s.overtime)
+                    .put("hand", JSONArray(s.hand.map { it?.name ?: "" })).put("next", s.next?.name ?: "")
+                    .put("towers", JSONObject(s.towers))
+                    .put("tracks", JSONArray(s.tracks.map { describe(it) }))
+            }
+        } catch (e: Throwable) {
+            o.put("error", e.message ?: e.javaClass.simpleName)
+        }
+        states.append(o.toString()).append('\n')
+        AutoTouchService.setLearningBadge(true, "ضبط: $frames")
+        if (bytes >= PART_BYTES) close()
+    }
+
+    private fun describe(t: CrTrackInfo) = JSONObject()
+        .put("id", t.id).put("unit", t.unit).put("ally", t.ally)
+        .put("x", t.x).put("y", t.y).put("born", t.born)
+
+    private fun open() {
+        part++
+        bytes = 0L
+        file = File(ctx!!.cacheDir, "record_${session}_part$part.zip")
+        zip = ZipOutputStream(file!!.outputStream().buffered())
+    }
+
+    private fun put(name: String, data: ByteArray) {
+        zip!!.putNextEntry(ZipEntry(name))
+        zip!!.write(data)
+        zip!!.closeEntry()
+        bytes += data.size
+    }
+
+    private fun close() {
+        val z = zip ?: return
+        val f = file ?: return
+        val c = ctx ?: return
+        try {
+            put("states.jsonl", states.toString().toByteArray())
+            z.close()
+            val where = export(c, f)
+            AdviceLog.info("فایل ضبط ذخیره شد: $where")
+        } catch (e: Exception) {
+            AdviceLog.error("ذخیرهٔ ضبط ناموفق بود: ${e.message}")
+        }
+        states.setLength(0)
+        zip = null
+        file = null
+    }
+
+    private fun export(c: Context, f: File): String {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, f.name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AiPlayer")
+            }
+            val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: error("MediaStore")
+            c.contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
+            f.delete()
+            return "Download/AiPlayer/${f.name}"
+        }
+        val target = File(c.getExternalFilesDir(null), f.name)
+        f.copyTo(target, overwrite = true)
+        f.delete()
+        return target.absolutePath
+    }
+
+    @Synchronized
+    fun stop() {
+        close()
+        session = 0L
+        part = 0
+        frames = 0
+        lastAt = 0L
+    }
+}

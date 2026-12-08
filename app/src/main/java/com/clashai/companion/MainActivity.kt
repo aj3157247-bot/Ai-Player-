@@ -179,7 +179,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Text("در این حالت ربات هیچ کارتی نمی‌گذارد و فقط می‌بیند. در «یادگیری از ویدئو TV Royale» با روشن بودن گزینهٔ خودکار، فقط دکمهٔ Watch و برگشت را لمس می‌کند و ویدئوها را یکی‌یکی می‌بیند و یاد می‌گیرد؛ فقط کافی است صفحهٔ TV Royale (لیست بازی‌ها) را باز بگذاری. یک علامت قرمز بالای صفحه نشان می‌دهد که در حال یادگیری است. اول سرویس لمس (مرحله ۱) را فعال کن.", style = MaterialTheme.typography.bodySmall)
                         if (running && CrMode.learning) {
                             Text(
-                                if (mode == CrRunMode.LEARN_VIDEO) "● در حال یادگیری از ویدئو TV Royale" else "● در حال یادگیری از بازی خودم",
+                                if (mode == CrRunMode.RECORD) "● در حال ضبط بازی" else if (mode == CrRunMode.LEARN_VIDEO) "● در حال یادگیری از ویدئو TV Royale" else "● در حال یادگیری از بازی خودم",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -189,7 +189,10 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Button(onClick = { onStartLearning(CrRunMode.LEARN_VIDEO) }, enabled = touchReady && !running, modifier = Modifier.fillMaxWidth()) {
                             Text("شروع یادگیری از ویدئو TV Royale")
                         }
-                        OutlinedButton(onClick = onStopCapture, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("توقف یادگیری") }
+                        Button(onClick = { onStartLearning(CrRunMode.RECORD) }, enabled = touchReady && !running, modifier = Modifier.fillMaxWidth()) {
+                            Text("ضبط بازی من برای تنظیم شبیه‌ساز")
+                        }
+                        OutlinedButton(onClick = onStopCapture, enabled = running, modifier = Modifier.fillMaxWidth()) { Text("توقف یادگیری / ضبط") }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("خودکار: تماشای پشت‌سرهم ویدئوهای TV Royale")
                             Spacer(Modifier.weight(1f))

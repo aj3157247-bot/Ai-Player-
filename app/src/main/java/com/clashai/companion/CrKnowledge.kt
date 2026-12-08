@@ -293,7 +293,7 @@ object CrKnowledge {
         val body = JSONObject()
             .put("model", model)
             .put("temperature", 0.2)
-            .put("max_tokens", if (provider == "openrouter") 2500 else 1200)
+            .put("max_tokens", if (provider == "openrouter") 4000 else 3000)
             .put(
                 "messages",
                 JSONArray()

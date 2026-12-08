@@ -2,7 +2,7 @@ package com.aiplayer.companion
 
 import android.graphics.Bitmap
 
-enum class CrRunMode { PLAY, LEARN_SELF, LEARN_VIDEO }
+enum class CrRunMode { PLAY, LEARN_SELF, LEARN_VIDEO, RECORD }
 
 /** What the capture service is doing. In a learning mode nothing is ever touched. */
 object CrMode {
