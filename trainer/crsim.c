@@ -29,6 +29,8 @@ typedef struct {
     float spDmg[NC], spR[NC], spTower[NC], cardF[NC][8];
 } Data;
 static Data D;
+/* optional trace of the plays of one game (debugging): t, side, card, tx, ty */
+static float TR[400][5]; static int TRN = 0, TRON = 0;
 
 typedef struct {
     int side, u, tower, princess, alive_flag;
@@ -377,15 +379,18 @@ static int policy_nn(G *g, int s, const float *th, float oppGuess, int *slot, in
     return play;
 }
 
-/* a plain scripted player: defends the lane that is attacked, spends full elixir on a push or a cycle card */
+/* a sturdier scripted player: it answers every real attack at once (cheapest card that is strong enough, in front of the
+ * attacked tower), uses spells on clusters, keeps a little elixir in reserve, and pushes only when elixir is nearly full */
 static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *ty) {
     View v; make_view(g, s, oppGuess, &v);
     float tL = v.threatL, tR = v.threatR;
     float el = g->elixir[s];
     int bi = -1, bx = 9, by = 8;
-    if (tL >= 1.5f || tR >= 1.5f) {
+    float threat = tL > tR ? tL : tR;
+    if (threat >= 0.6f) {
         int left = tL >= tR;
-        float bs = -1e9f;
+        float bestCost = 1e9f;
+        float need = threat * 0.7f;           /* the answer must be worth most of the attack */
         for (int i = 0; i < 4; i++) {
             int c = g->hand[s][i];
             if (c < 0 || D.cost[c] > el) continue;
@@ -397,16 +402,23 @@ static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *t
                         float dx = v.en[j].x - v.en[k].x, dy = v.en[j].y - v.en[k].y;
                         if (sqrtf(dx * dx + dy * dy) <= D.spR[c]) sv += v.en[j].v;
                     }
-                    float sc = sv - D.cost[c] * 0.8f;
-                    if (sc > bs && sv >= D.cost[c]) { bs = sc; bi = i; bx = (int)v.en[k].x; by = (int)v.en[k].y - 1; if (by < 0) by = 0; }
+                    if (sv >= D.cost[c] * 0.9f && D.cost[c] < bestCost) { bestCost = D.cost[c]; bi = i; bx = (int)v.en[k].x; by = (int)v.en[k].y - 1; if (by < 0) by = 0; }
                 }
             } else {
-                float pw = D.cardF[c][0] + D.cardF[c][1];
-                float sc = pw / (float)D.cost[c];
-                if (sc > bs) { bs = sc; bi = i; bx = left ? 3 : 14; by = D.type[c] == 2 ? 9 : 8; }
+                float pw = (D.cardF[c][0] + D.cardF[c][1]) * 3.f;   /* hit points and damage of the card */
+                if (pw >= need * 0.5f && D.cost[c] < bestCost) { bestCost = D.cost[c]; bi = i; bx = left ? 3 : 14; by = D.type[c] == 2 ? 9 : 9; }
             }
         }
-    } else if (el >= 7.5f) {
+        if (bi < 0) {                         /* nothing strong enough: the best card we can afford */
+            float bp = -1.f;
+            for (int i = 0; i < 4; i++) {
+                int c = g->hand[s][i];
+                if (c < 0 || D.cost[c] > el || D.type[c] == 1) continue;
+                float pw = D.cardF[c][0] + D.cardF[c][1];
+                if (pw > bp) { bp = pw; bi = i; bx = left ? 3 : 14; by = 9; }
+            }
+        }
+    } else if (el >= 8.5f) {
         int left = (v.pdeadE[0] && !v.pdeadE[1]) ? 1 : (v.pdeadE[1] && !v.pdeadE[0]) ? 0 : (v.pushL <= v.pushR);
         int heavy = -1, cheap = -1;
         for (int i = 0; i < 4; i++) {
@@ -415,8 +427,8 @@ static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *t
             if (D.cost[c] >= 3 && (heavy < 0 || D.cost[c] > D.cost[g->hand[s][heavy]])) heavy = i;
             if (D.cost[c] <= 2 && (cheap < 0 || D.cost[c] < D.cost[g->hand[s][cheap]])) cheap = i;
         }
-        if (heavy >= 0 && el >= 8.f) { bi = heavy; bx = left ? 3 : 14; by = 4; }
-        else if (cheap >= 0 && el >= 9.f) { bi = cheap; bx = left ? 3 : 14; by = 11; }
+        if (heavy >= 0) { bi = heavy; bx = left ? 3 : 14; by = 4; }
+        else if (cheap >= 0) { bi = cheap; bx = left ? 3 : 14; by = 11; }
     }
     if (bi < 0) return 0;
     *slot = bi; *tx = bx; *ty = by;
@@ -475,6 +487,7 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
             float wx = s == 0 ? tx + 0.5f : 17.5f - tx;
             float wy = s == 0 ? ty + 0.5f : 31.5f - ty;
             if (!cast_card(&g, s, c, wx, wy)) continue;
+            if (TRON && TRN < 400) { TR[TRN][0] = g.t; TR[TRN][1] = (float)s; TR[TRN][2] = (float)c; TR[TRN][3] = (float)tx; TR[TRN][4] = (float)ty; TRN++; }
             g.elixir[s] -= D.cost[c];
             g.hand[s][slot] = g.queue[s][0];
             for (int k = 0; k < 3; k++) g.queue[s][k] = g.queue[s][k + 1];
@@ -505,4 +518,15 @@ void cr_eval(const float *thA, int modeB, const float *thB, const int *decks, in
         if (s > 0.02f) win++; else if (s > -0.02f) draw++;
     }
     out[0] = (float)(sum / games); out[1] = (float)win / games; out[2] = (float)draw / games; out[3] = (float)(cd / games);
+}
+
+/* debugging: play one game with the trace on; returns the number of plays recorded */
+int cr_trace(const float *thA, int modeB, const float *thB, const int *decks, uint64_t seed, int seat, float *out, float *result) {
+    TRON = 1; TRN = 0;
+    int ca, cb;
+    float sc = play_game(thA, modeB, thB, decks, decks + 8, seed, seat, &ca, &cb);
+    TRON = 0;
+    for (int i = 0; i < TRN; i++) for (int k = 0; k < 5; k++) out[i * 5 + k] = TR[i][k];
+    result[0] = sc; result[1] = (float)ca; result[2] = (float)cb;
+    return TRN;
 }
