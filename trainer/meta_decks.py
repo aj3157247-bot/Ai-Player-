@@ -13,6 +13,9 @@ META = {
     "ram_rider": ["ram_rider", "royal_ghost", "flying_machine", "zappies", "bomb_tower", "fireball", "arrows", "dart_goblin"],
     "giant_prince": ["giant", "dark_prince", "prince", "valkyrie", "musketeer", "zap", "fireball", "wizard"],
     "electro_giant": ["electro_giant", "zap", "lightning", "electro_wizard", "mother_witch", "night_witch", "guards", "cannon"],
+    "log_bait_drill": ["goblin_drill", "poison", "knight", "skeletons", "bats", "goblin_gang", "bomb_tower", "the_log"],
+    "royal_hogs": ["royal_hogs", "musketeer", "fireball", "the_log", "goblin_gang", "tesla", "ice_spirit", "knight"],
+    "balloon_cycle": ["balloon", "musketeer", "ice_golem", "ice_spirit", "skeletons", "tesla", "fireball", "the_log"],
     # the same kind of deck as yours, so the bot also learns to face Graveyard
     "graveyard_mirror": ["graveyard", "poison", "knight", "ice_wizard", "barbarian_barrel", "skeletons", "tombstone", "bats"],
 }

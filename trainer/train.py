@@ -45,7 +45,7 @@ def evaluate(job):
     return out
 
 
-def make_decks(rng, games, mine_idx, deck_share=0.35, meta_share=0.7):
+def make_decks(rng, games, mine_idx, deck_share=0.35, meta_share=0.7, weights=None):
     """A plays your deck in deck_share of the games; the opponent plays a real meta deck in meta_share of them."""
     rows = []
     pool = list(range(len(CARD_NAMES)))
@@ -56,9 +56,20 @@ def make_decks(rng, games, mine_idx, deck_share=0.35, meta_share=0.7):
             meta.append(idx)
     for _ in range(games):
         a = mine_idx[:] if (mine_idx and rng.random() < deck_share) else data_pack.random_deck(pool, CARD_NAMES, rng, CARDS)
-        b = rng.choice(meta)[:] if (meta and rng.random() < meta_share) else data_pack.random_deck(pool, CARD_NAMES, rng, CARDS)
+        b = rng.choices(meta, weights if weights and len(weights) == len(meta) else None)[0][:] if (meta and rng.random() < meta_share) else data_pack.random_deck(pool, CARD_NAMES, rng, CARDS)
         rows.append(a + b)
     return np.array(rows, dtype=np.int32)
+
+
+def matchups(mapf, theta, mine, games=60):
+    """Win rate of your deck against each meta deck (fixed seed, so runs are comparable)."""
+    names, jobs = [], []
+    for name, d in META.items():
+        if all(c in CARD_NAMES for c in d):
+            rows = np.array([mine + [CARD_NAMES.index(c) for c in d]] * games, dtype=np.int32)
+            names.append(name)
+            jobs.append((theta, 0, None, rows, games, 7))
+    return {n: float(r[1]) for n, r in zip(names, mapf(evaluate, jobs))}
 
 
 def save(path, theta, meta):
@@ -103,10 +114,11 @@ def main():
     t0 = time.time(); end = t0 + a.hours * 3600
     games_total = 0; gen = 0
     print("params %d | workers %d | cards in simulator %d" % (NPARAM, nw, len(CARD_NAMES)), flush=True)
+    weights = None
     while time.time() < end and gen < a.max_gens:
         gen += 1
         eps = nrng.randn(a.pairs, NPARAM)
-        decks = make_decks(rng, a.games, mine, a.deck_share, a.meta_share)
+        decks = make_decks(rng, a.games, mine, a.deck_share, a.meta_share, weights)
         seed = rng.randrange(1, 2 ** 31)
         jobs = []
         for i in range(a.pairs):
@@ -125,6 +137,11 @@ def main():
         step += 1
         m = 0.9 * m + 0.1 * grad; v = 0.999 * v + 0.001 * grad * grad
         theta += a.lr * (m / (1 - 0.9 ** step)) / (np.sqrt(v / (1 - 0.999 ** step)) + 1e-8) * 0.5 - 1e-4 * theta
+        # every 20 generations: practise more against the decks that still beat us
+        if mine and gen % 20 == 1:
+            rates = matchups(mapf, theta, mine)
+            weights = [1.1 - w for w in rates.values()]
+            print("weakest: " + ", ".join("%s %.0f%%" % (n, 100 * w) for n, w in sorted(rates.items(), key=lambda x: x[1])[:4]), flush=True)
         if gen % 5 == 0:
             decks_e = make_decks(random.Random(999), 300, mine, a.deck_share, a.meta_share)
             chunks = [(theta, 0, None, decks_e[i * 100:(i + 1) * 100], 100, 424242 + i) for i in range(3)]

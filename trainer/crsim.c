@@ -136,7 +136,17 @@ static void step(G *g, float dt) {
         if (e->hp <= 0.f) continue;
         if (e->deploy > 0.f) { e->deploy -= dt; continue; }
         if (e->hasLife) { e->life -= dt; if (e->life <= 0.f) { e->hp = 0.f; continue; } }
-        if (e->spN > 0 && e->spInt > 0.f) {
+        /* Goblin Hut (the only 2.2 s spawner) works only while an enemy is within its range. */
+        int idle = 0;
+        if (e->spInt > 2.19f && e->spInt < 2.21f) {
+            idle = 1;
+            for (int j = 0; j < g->n; j++) {
+                E *o = &g->w[j];
+                float dx = o->x - e->x, dy = o->y - e->y;
+                if (o->side != e->side && o->hp > 0.f && dx * dx + dy * dy <= 36.f) { idle = 0; break; }
+            }
+        }
+        if (!idle && e->spN > 0 && e->spInt > 0.f) {
             e->spawnT += dt;
             if (e->spawnT >= e->spInt) {
                 e->spawnT = 0.f;
