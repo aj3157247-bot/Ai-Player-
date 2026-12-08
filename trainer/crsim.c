@@ -304,7 +304,7 @@ static void action_feats(G *g, int s, const View *v, int card, int tx, int ty, f
     a[1] = (g->elixir[s] - D.cost[card]) / 10.f;
     a[2] = D.type[card] == 1; a[3] = D.type[card] == 2; a[4] = D.type[card] == 0;
     for (int k = 0; k < 8; k++) a[5 + k] = D.cardF[card][k];
-    a[13] = (tx - 8.5f) / 8.5f; a[14] = ty / 31.f;
+    a[13] = fabsf(tx - 8.5f) / 8.5f; a[14] = ty / 31.f;
     float cx = tx + 0.5f, cy = ty + 0.5f;
     float dn = 32.f, ev = 0.f, av = 0.f, sv = 0.f;
     for (int i = 0; i < v->nen; i++) {
@@ -321,7 +321,7 @@ static void action_feats(G *g, int s, const View *v, int card, int tx, int ty, f
     a[19] = fminf((tx < 9 ? v->threatL : v->threatR) / 10.f, 1.5f);
 }
 
-static const int GX[5] = {3, 6, 9, 12, 15};
+static const int GX[5] = {3, 6, 9, 11, 14};
 static const int GY[4] = {3, 7, 11, 14};
 
 /* candidates of a card: own-half grid, plus for spells the enemy towers and the three most valuable enemy units */
@@ -427,6 +427,14 @@ static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *t
                 float pw = D.cardF[c][0] + D.cardF[c][1];
                 if (pw > bp) { bp = pw; bi = i; bx = left ? 3 : 14; by = 9; }
             }
+        }
+        if (bi >= 0 && D.type[g->hand[s][bi]] != 1) {
+            float low = 99.f;
+            for (int k = 0; k < v.nen; k++) {
+                if ((v.en[k].x < 9.f) != left || v.en[k].y > 16.f || v.en[k].y >= low) continue;
+                low = v.en[k].y; bx = (int)v.en[k].x; by = (int)low - 1;
+            }
+            if (by < 1) by = 1; if (by > 14) by = 14; if (bx > 17) bx = 17; if (bx < 0) bx = 0;
         }
     } else if (el >= 8.5f) {
         int left = (v.pdeadE[0] && !v.pdeadE[1]) ? 1 : (v.pdeadE[1] && !v.pdeadE[0]) ? 0 : (v.pushL <= v.pushR);
