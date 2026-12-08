@@ -336,6 +336,10 @@ class CrVision(ctx: Context) {
         return d.toFloat() / a.size < 3f
     }
 
+    private var lastTimerOkAt = 0L
+    /** Last raw timer reading and its confidence, saved by the recorder for diagnosis. */
+    @Volatile var timerDebug = ""
+
     @Synchronized
     fun read(frame: Bitmap, replay: Boolean = false): CrState {
         val w = frame.width
@@ -355,11 +359,16 @@ class CrVision(ctx: Context) {
         val pink = pinkColumns(barCrop)
         val barShows = pink.any { it }
         val handVisible = elixirNum != null || barShows
-        val inBattle = m != null && timerRead.second >= 0.95f && (handVisible || replay)
+        timerDebug = "${timerRead.first} ${timerRead.second}"
+        val timerOk = m != null && timerRead.second >= 0.95f
+        if (timerOk && (handVisible || replay)) lastTimerOkAt = now
+        // One doubtful timer reading must not end the battle: stay in it while the elixir bar and number are shown.
+        val inBattle = (timerOk && (handVisible || replay)) ||
+            (barShows && elixirNum != null && now - lastTimerOkAt < 15_000L)
         if (!inBattle) {
             return CrState(false, 0, lastTimer, lastOvertime, listOf(null, null, null, null), listOf("", "", "", ""), null, BooleanArray(4), HashMap(hp), emptyList(), emptyList())
         }
-        if (m != null) {
+        if (m != null && timerOk) {
             val newOvertime = m.groupValues[1].isNotEmpty()
             val newTimer = m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()
             // A fresh battle can start without a visible non-battle frame between matches.

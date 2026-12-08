@@ -45,13 +45,15 @@ object CrRecorder {
         val jpg = ByteArrayOutputStream()
         small.compress(Bitmap.CompressFormat.JPEG, 65, jpg)
         if (small !== frame) small.recycle()
-        val name = "f%06d.jpg".format(frames++)
+        val name = String.format(java.util.Locale.US, "f%06d.jpg", frames++)
         put(name, jpg.toByteArray())
 
         // The vision may be wrong; the pictures are the truth and this shows where it fails.
         val o = JSONObject().put("f", name).put("ms", now).put("w", frame.width).put("h", frame.height)
         try {
-            CrBot.visionFor(ctx!!)?.read(frame, false)?.let { s ->
+            val vision = CrBot.visionFor(ctx!!)
+            vision?.read(frame, false)?.let { s ->
+                o.put("timer", vision.timerDebug)
                 o.put("battle", s.inBattle).put("elixir", s.elixir).put("time", s.timeLeft).put("overtime", s.overtime)
                     .put("hand", JSONArray(s.hand.map { it?.name ?: "" })).put("next", s.next?.name ?: "")
                     .put("towers", JSONObject(s.towers))
