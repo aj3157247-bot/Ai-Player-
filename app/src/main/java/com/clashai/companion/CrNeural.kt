@@ -19,7 +19,7 @@ object CrNeural {
     private const val NPARAM = F_IN * H + H + H + 1 + SF + 1
     private const val FILE = "policy.json"
     private const val PREFS = "cr_neural"
-    private val GX = intArrayOf(3, 6, 9, 12, 15)
+    private val GX = intArrayOf(3, 6, 9, 11, 14)
     private val GY = intArrayOf(3, 7, 11, 14)
 
     @Volatile private var theta: FloatArray? = null
@@ -238,7 +238,7 @@ object CrNeural {
                 x[o + 3] = if (info.type == "building") 1f else 0f
                 x[o + 4] = if (info.type == "troop") 1f else 0f
                 for (q in 0 until 8) x[o + 5 + q] = cf[q]
-                x[o + 13] = (tx - 8.5f) / 8.5f
+                x[o + 13] = Math.abs(tx - 8.5f) / 8.5f
                 x[o + 14] = ty / 31f
                 val px = tx + 0.5f
                 val py = ty + 0.5f
