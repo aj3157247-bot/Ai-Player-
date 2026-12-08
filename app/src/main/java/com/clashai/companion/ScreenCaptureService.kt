@@ -106,7 +106,9 @@ class ScreenCaptureService : Service() {
                         } else if (CrMode.learning) {
                             CrObserver.observe(bitmap, CrMode.current)
                         } else if (CrBot.enabled) {
+                            if (running && CrRecorder.botGames) CrRecorder.add(this@ScreenCaptureService, bitmap, true)
                             val action = CrBot.decide(bitmap)
+                            if (action != null && action !is GameAction.Wait) CrRecorder.note(action.toString())
                             if (action != null && action !is GameAction.Wait) {
                                 if (!AutoTouchService.perform(action)) {
                                     if (action is GameAction.Tap && action.cardSelection) CrBot.onCardSelectionCompleted(false)

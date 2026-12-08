@@ -9,8 +9,8 @@ object AiSettings {
 object AdviceLog {
     @Volatile var lastText: String = "آماده"
         private set
-    fun info(message: String) { lastText = message }
-    fun error(message: String) { lastText = message }
+    fun info(message: String) { lastText = message; CrRecorder.note(message) }
+    fun error(message: String) { lastText = message; CrRecorder.note(message) }
 }
 
 sealed class GameAction {

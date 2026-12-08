@@ -31,10 +31,20 @@ object CrRecorder {
     private var bytes = 0L
     private var lastAt = 0L
 
+    /** When on, the bot's own games (automatic touch) are recorded too. */
+    @Volatile var botGames: Boolean = false
+
+    /** What the bot said or did; saved between the pictures. */
     @Synchronized
-    fun add(context: Context, frame: Bitmap) {
+    fun note(message: String) {
+        if (!botGames || session == 0L) return
+        states.append(JSONObject().put("ms", SystemClock.elapsedRealtime()).put("note", message).toString()).append('\n')
+    }
+
+    @Synchronized
+    fun add(context: Context, frame: Bitmap, bot: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (now - lastAt < EVERY_MS) return
+        if (now - lastAt < (if (bot) 500L else EVERY_MS)) return
         lastAt = now
         ctx = context.applicationContext
         if (session == 0L) session = System.currentTimeMillis()
@@ -51,7 +61,7 @@ object CrRecorder {
         // The vision may be wrong; the pictures are the truth and this shows where it fails.
         val o = JSONObject().put("f", name).put("ms", now).put("w", frame.width).put("h", frame.height)
         // Reading the picture is slow, so only every fourth one is read; the others keep the frame rate up.
-        if (frames % 4 == 1) try {
+        if (!bot && frames % 4 == 1) try {
             val vision = CrBot.visionFor(ctx!!)
             vision?.read(frame, false)?.let { s ->
                 o.put("timer", vision.timerDebug)
@@ -64,7 +74,7 @@ object CrRecorder {
             o.put("error", e.message ?: e.javaClass.simpleName)
         }
         states.append(o.toString()).append('\n')
-        AutoTouchService.setLearningBadge(true, "ضبط: $frames")
+        if (!bot) AutoTouchService.setLearningBadge(true, "ضبط: $frames")
         if (bytes >= PART_BYTES) close()
     }
 

@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStartLearning: (CrRunMode) -> Unit, onStopCapture: () -> Unit, onMatchResult: (Boolean) -> Unit) {
     var localEnabled by remember { mutableStateOf(CrBot.enabled) }
+    var recordBot by remember { mutableStateOf(CrRecorder.botGames) }
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
     var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
@@ -151,6 +152,11 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Text("فعال‌بودن موتور")
                             Spacer(Modifier.weight(1f))
                             Switch(checked = localEnabled, onCheckedChange = { localEnabled = it; CrBot.enabled = it })
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ضبط بازی خود ربات")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = recordBot, onCheckedChange = { recordBot = it; CrRecorder.botGames = it })
                         }
                     }
                 }
