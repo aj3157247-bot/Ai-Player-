@@ -50,7 +50,8 @@ object CrRecorder {
 
         // The vision may be wrong; the pictures are the truth and this shows where it fails.
         val o = JSONObject().put("f", name).put("ms", now).put("w", frame.width).put("h", frame.height)
-        try {
+        // Reading the picture is slow, so only every fourth one is read; the others keep the frame rate up.
+        if (frames % 4 == 1) try {
             val vision = CrBot.visionFor(ctx!!)
             vision?.read(frame, false)?.let { s ->
                 o.put("timer", vision.timerDebug)
