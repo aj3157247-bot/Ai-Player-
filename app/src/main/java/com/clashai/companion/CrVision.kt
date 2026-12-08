@@ -802,6 +802,8 @@ class CrVision(ctx: Context) {
                     }
                 }
                 if (!peak) continue
+                // The gift boxes at both ends of the river (holiday arena) are read as units; nothing real stays there.
+                if ((col == 0 || col == cols - 1) && rows - 1 - r in 15..17) continue
                 val cell = r * cols + col
                 val scores = Array(2) { s -> FloatArray(nUnits) { u -> raw[(2 * u + s) * plane + cell] } }
                 val det = CrScoredDet(c / 2, col, rows - 1 - r, p, scores)
