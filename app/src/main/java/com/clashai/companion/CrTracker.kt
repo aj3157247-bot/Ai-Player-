@@ -204,7 +204,7 @@ class CrTracker(private val data: CrData) {
         const val GATE = 2.5
         const val RENAME_COST = 1.0
         const val SIDE_COST = 2.0
-        const val MAX_COAST = 0.6
+        const val MAX_COAST = 2.5  // a phone read takes 0.5-1 s; with 0.6 every track was dropped before its second sighting
         const val POSITION_WEIGHT = 0.7
         const val SPEED_WEIGHT = 0.4
         const val CONF_WEIGHT = 0.5
