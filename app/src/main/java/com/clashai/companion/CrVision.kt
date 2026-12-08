@@ -174,6 +174,8 @@ class CrVision(ctx: Context) {
         hpPending.clear()
         unseenSince.clear()
         hpSeen.clear()
+        hpDy.clear()
+        hpMiss.clear()
         cardEmb = null
         lastTimer = -1
         lastOvertime = false
@@ -292,6 +294,9 @@ class CrVision(ctx: Context) {
 
     /** Towers whose number was read at least once in this battle (the number is always shown while a tower stands). */
     private val hpSeen = HashSet<String>()
+    private val hpDy = HashMap<String, Float>()
+    private val hpMiss = HashMap<String, Int>()
+    private val HP_OFFSETS = floatArrayOf(0f, -12f, -6f, 6f, 12f)
 
     // The five card pictures rarely change: the card model runs again only when one of them looks different.
     private var cardSigs: Array<IntArray>? = null
@@ -387,8 +392,20 @@ class CrVision(ctx: Context) {
                 System.arraycopy(r, 0, batch, i * mh * mw * 3, r.size)
             }
             val res = cardModel.run(batch, 5, mh, mw)
-            emb = res.first
             dim = res.second[1].toInt()
+            var out = res.first
+            if (out.size < 5 * dim) {
+                // The batch came back short: embed the five cards one by one instead of failing every frame.
+                val all = FloatArray(5 * dim)
+                for (i in 0 until 5) {
+                    val one = ByteArray(mh * mw * 3)
+                    System.arraycopy(batch, i * mh * mw * 3, one, 0, one.size)
+                    val r1 = cardModel.run(one, 1, mh, mw)
+                    System.arraycopy(r1.first, 0, all, i * dim, Math.min(dim, r1.first.size))
+                }
+                out = all
+            }
+            emb = out
             cardEmb = emb
             cardDim = dim
             cardSigs = sigs
@@ -409,7 +426,57 @@ class CrVision(ctx: Context) {
         // --- Tower HP.
         val tNames = towerBoxes.keys.toList()
         val tCrops = tNames.map { crop(px, w, h, towerBoxes[it]!!, CrGeo.arena(towerBoxes[it]!!, w, h)) }
-        val hpReads = readText(hpModel, tCrops, "0123456789")
+        // Where the number sits above/inside a tower depends on the tower skin and the arena: measured on this phone it is
+        // 12 to 16 reference pixels higher with some skins. So each tower is read at several heights until one gives a
+        // clear number; that height is remembered per tower (and searched again after a long time without a clear number).
+        val candCrops = ArrayList<Crop>()
+        val candOwner = ArrayList<Int>()
+        val candDy = ArrayList<Float>()
+        for (i in tNames.indices) {
+            val nm = tNames[i]
+            val b = towerBoxes[nm]!!
+            val known = hpDy[nm]
+            val dys = if (known != null) floatArrayOf(known) else HP_OFFSETS
+            for (dy in dys) {
+                val bb = floatArrayOf(b[0], b[1] + dy, b[2], b[3] + dy)
+                candCrops.add(crop(px, w, h, bb, CrGeo.arena(bb, w, h)))
+                candOwner.add(i)
+                candDy.add(dy)
+            }
+        }
+        val candReads = readText(hpModel, candCrops, "0123456789")
+        val hpReads = ArrayList<Pair<String, Float>>()
+        for (i in tNames.indices) {
+            val nm = tNames[i]
+            var best: Pair<String, Float>? = null
+            var bestDy = 0f
+            var bestValid = false
+            for (k in candReads.indices) {
+                if (candOwner[k] != i) continue
+                val r = candReads[k]
+                val valid = r.first.length in 3..4 && r.second >= 0.8f
+                val better = when {
+                    best == null -> true
+                    valid && !bestValid -> true
+                    valid == bestValid && r.first.isNotEmpty() && (best.first.isEmpty() || r.second > best.second) -> true
+                    else -> false
+                }
+                if (better) {
+                    best = r
+                    bestDy = candDy[k]
+                    bestValid = valid
+                }
+            }
+            if (bestValid) {
+                hpDy[nm] = bestDy
+                hpMiss[nm] = 0
+            } else {
+                val m = (hpMiss[nm] ?: 0) + 1
+                hpMiss[nm] = m
+                if (m >= 25) { hpDy.remove(nm); hpMiss[nm] = 0 }
+            }
+            hpReads.add(best ?: Pair("", 1f))
+        }
         for (i in tNames.indices) {
             val name = tNames[i]
             val princess = name.endsWith("princess")
@@ -427,9 +494,12 @@ class CrVision(ctx: Context) {
                 val v = reading.toFloat()
                 unseenSince.remove(name)
                 if (princess) hpSeen.add(name)
+                // A number that falls from 4 digits to 3 far below the last reading is almost always a misread digit
+                // (measured: 2892 read as 282), not a real hit; real losses reach three digits only close to 1000.
+                val suspicious = last >= 1000f && v < 1000f && last - v > 600f
                 if (last < 0f) {
                     hp[name] = v
-                } else if (v < last) {
+                } else if (v < last && !suspicious) {
                     if (hpPending[name] == v) {
                         hp[name] = v
                         hpPending.remove(name)
