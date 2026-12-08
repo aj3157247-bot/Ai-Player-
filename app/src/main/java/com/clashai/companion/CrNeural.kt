@@ -27,6 +27,7 @@ object CrNeural {
     @Volatile var lastNote: String = ""
         private set
     private val cardF = HashMap<String, FloatArray>()
+    @Volatile private var lastPlayMs = 0L
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -71,8 +72,9 @@ object CrNeural {
             File(ctx.applicationContext.filesDir, FILE).writeText(txt)
             theta = null
             ensureLoaded(ctx)
-            setEnabled(ctx, true)
-            "شبکه وارد و فعال شد"
+            // It is NOT switched on by itself: a network trained in the simulator must first be tried in real battles.
+            setEnabled(ctx, false)
+            "شبکه وارد شد (خاموش است؛ مغز تصمیم می‌گیرد)"
         } catch (e: Throwable) {
             "فایل نامعتبر است: " + (e.message ?: e.javaClass.simpleName)
         }
@@ -294,6 +296,18 @@ object CrNeural {
             ty = bt[1]
         }
         val defend = threatL + threatR >= 1.5f
+        // Guard rails against what a simulator-trained network tends to do: empty the elixir at once and play cards back to
+        // back. Without a threat it keeps at least 2 elixir, and two plays are at least 1.8 seconds apart.
+        val nowMs = System.currentTimeMillis()
+        if (!defend && elixir - card.cost < 2f) {
+            lastNote = "شبکه: صبر (حفظ اکسیر)"
+            return null
+        }
+        if (nowMs - lastPlayMs < 1800L) {
+            lastNote = "شبکه: صبر (فاصلهٔ بین دو بازی)"
+            return null
+        }
+        lastPlayMs = nowMs
         lastNote = "شبکه: ${card.name} امتیاز ${"%.2f".format(bestS)} در برابر صبر ${"%.2f".format(waitS)}"
         return CrPlay(bestSlot, tx, ty, (if (defend) "دفاع شبکه " else "حمله شبکه ") + card.name)
     }

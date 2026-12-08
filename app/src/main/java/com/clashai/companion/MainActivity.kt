@@ -287,7 +287,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("شبکهٔ آموزش‌دیده (آموزش میلیونی در Colab)", style = MaterialTheme.typography.titleMedium)
-                        Text("آموزش واقعی روی گوشی ممکن نیست؛ با پوشهٔ trainer در Colab/Kaggle (از مرورگر گوشی) میلیون‌ها بازی شبیه‌سازی می‌شود و فایل policy.json ساخته می‌شود. اینجا فقط وارد و اجرا می‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Text("آموزش واقعی روی گوشی ممکن نیست؛ با پوشهٔ trainer در Colab/Kaggle میلیون‌ها بازی شبیه‌سازی می‌شود و فایل policy.json ساخته می‌شود. هشدار: برد بالا در شبیه‌ساز دلیل برد در بازی واقعی نیست؛ شبکه را فقط وقتی روشن کن که در چند بازی واقعی از مغز بهتر بود. به‌طور پیش‌فرض خاموش است.", style = MaterialTheme.typography.bodySmall)
                         Text(neuralText, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { policyPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("وارد کردن policy.json") }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
