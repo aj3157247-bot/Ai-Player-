@@ -112,11 +112,12 @@ object CrBot {
         CrLearning.init(ctx)
         CrPlayMemory.init(ctx)
         CrMistakes.init(ctx)
+        CrMatchMetrics.init(ctx)
         val now = System.currentTimeMillis()
         // The play gesture (card + tile) is released by the Accessibility callback.
         if (now < inFlightUntil) return GameAction.Wait
         if (now < pausedUntil) return GameAction.Wait
-        if (now - lastReadAt < MIN_READ_MS) return if (lastInBattle) GameAction.Wait else null
+        if (now - lastReadAt < CrDeviceGuard.readIntervalMs(ctx, MIN_READ_MS)) return if (lastInBattle) GameAction.Wait else null
         var v = vision
         if (v == null) {
             try {
@@ -142,6 +143,7 @@ object CrBot {
         }
         failures = 0
         lastReadMs = System.currentTimeMillis() - now
+        CrMatchMetrics.recordRead(lastReadMs)
         val st = CrDeckPlan.fillMissingBowler(st0, vv.data)
         lastInBattle = st.inBattle
         if (!st.inBattle) {
@@ -189,6 +191,7 @@ object CrBot {
             if (sig == lastHandSig && st.elixir >= lastElixir) {
                 failStreak++
                 failPlays++
+                CrMatchMetrics.recordTouch(false)
                 if (failStreak >= 2) {
                     AutoTouchService.dragMode = !AutoTouchService.dragMode
                     failStreak = 0
@@ -197,6 +200,7 @@ object CrBot {
             } else {
                 failStreak = 0
                 okPlays++
+                CrMatchMetrics.recordTouch(true)
             }
             verifyAt = 0L
         }
@@ -256,6 +260,8 @@ object CrBot {
         }
         readySaved.copyInto(st.ready)
         lastThinkMs = System.currentTimeMillis() - thinkStart
+        CrMatchMetrics.recordThink(lastThinkMs)
+        CrMatchMetrics.setMode(if (gyPlay != null) "gy" else if (neuralPlay != null) "neural" else if (deckPlay != null) "deck" else "brain")
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
@@ -349,10 +355,12 @@ object CrBot {
             }
             val a = sum("ally")
             val e = sum("enemy")
-            if (Math.abs(a - e) < 50f) return
+            if (Math.abs(a - e) < 50f) { CrMatchMetrics.recordResult(null); AdviceLog.info("آمار: " + CrMatchMetrics.summary()); return }
             won = a > e
         }
         try { CrLearning.finishMatch(won) } catch (_: Throwable) { }
+        CrMatchMetrics.recordResult(won)
+        AdviceLog.info("آمار: " + CrMatchMetrics.summary())
     }
 
     /** Reset all per-session/per-battle memory so a newly selected deck is never constrained by the previous one. */

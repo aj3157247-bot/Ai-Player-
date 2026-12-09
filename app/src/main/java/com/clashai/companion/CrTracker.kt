@@ -71,6 +71,17 @@ class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var c
     var vy = 0.0
         private set
     var hits = 1
+    /** Last time (seconds) the filtered speed was above the stop threshold. */
+    var movedAt = born
+    /** Frames in a row without a matching detection (hidden behind a building or an effect); 0 when just seen. */
+    var coasted = 0
+
+    /** "moving", "stopped" (not moving for a while: attacking or blocked) or "hidden" (no detection right now). */
+    fun motionState(now: Double): String = when {
+        coasted > 0 -> "hidden"
+        now - movedAt >= 0.8 -> "stopped"
+        else -> "moving"
+    }
 
     fun predict(dt: Double) {
         motion.predict(dt)
@@ -149,6 +160,9 @@ class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var c
 class CrTracker(private val data: CrData) {
     val tracks = ArrayList<CrTrack>()
     private var nextId = 0
+    /** Matches that jumped far and changed the unit name: a rough measure of identity swaps (for the match report). */
+    var suspectSwaps = 0
+        private set
     private var last: Double? = null
 
     fun reset() {
@@ -193,6 +207,7 @@ class CrTracker(private val data: CrData) {
                 }
             }
         }
+        for (i in tracks.indices) if (i !in matchedTracks) tracks[i].coasted++
         val kept = ArrayList<CrTrack>()
         for (i in tracks.indices) if (i in matchedTracks || now - tracks[i].seen <= MAX_COAST) kept.add(tracks[i])
         tracks.clear()
@@ -201,6 +216,7 @@ class CrTracker(private val data: CrData) {
     }
 
     private fun match(tr: CrTrack, det: CrScoredDet, now: Double) {
+        if (det.unit != tr.bestUnit() && Math.hypot(det.tx - tr.x, det.ty - tr.y) > 1.5) suspectSwaps++
         val x = det.tx.toDouble()
         val y = det.ty.toDouble()
         tr.correctMotion(x, y, det.conf.toDouble())
@@ -209,6 +225,8 @@ class CrTracker(private val data: CrData) {
         tr.conf += 0.45 * (det.conf - tr.conf)
         tr.seen = now
         tr.hits += 1
+        tr.coasted = 0
+        if (Math.hypot(tr.vx, tr.vy) > STOP_SPEED) tr.movedAt = now
     }
 
     private fun newTrack(det: CrScoredDet, now: Double): CrTrack {
@@ -222,6 +240,7 @@ class CrTracker(private val data: CrData) {
         const val SIDE_COST = 2.0
         const val MAX_COAST = 2.5  // a phone read takes 0.5-1 s; with 0.6 every track was dropped before its second sighting
         const val MAX_SPEED = 3.5
+        const val STOP_SPEED = 0.35  // tiles per second
     }
 }
 
