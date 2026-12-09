@@ -218,21 +218,33 @@ object CrBot {
         // The specialised deck plan has priority. The general brain (the expensive simulation) is evaluated only when the
         // deck plan has no play, so the same live state still gets a second opinion without paying for both every time.
         val thinkStart = System.currentTimeMillis()
-        val deckPlay = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) {
+        // Detect the Graveyard/Poison deck before asking any other policy to choose a card.
+        // Those two cards are reserved for CrGyPlan; otherwise the deck policy can bypass
+        // its safety checks and play Poison even when CrGyPlan explicitly says to wait.
+        val gyOn = CrGyPlan.matches(st)
+        val deckCandidate = if (deckMode) { try { CrDeckPlan.choose(st, enemyElixir, deckBrain, oppElixir.plays.toList(), ownPlays.toList()) } catch (e: Throwable) {
             AdviceLog.error("تحلیل برنامهٔ دک ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         } } else null
+        val deckPlay = deckCandidate?.takeUnless { candidate ->
+            gyOn && st.hand.getOrNull(candidate.handIndex)?.name in CrGyPlan.reserved
+        }
+        if (deckCandidate != null && deckPlay == null) {
+            AdviceLog.info("قاعدهٔ ایمنی دک: ${st.hand.getOrNull(deckCandidate.handIndex)?.name ?: "کارت"} تا تأیید برنامهٔ تخصصی اجرا نمی‌شود")
+        }
         // The offline-trained neural policy (trainer folder), when installed and switched on, decides instead of the brain.
         val neuralOn = CrNeural.isOn(ctx)
-        val neuralPlay = if (neuralOn && deckPlay == null) try {
+        val neuralCandidate = if (neuralOn && deckPlay == null) try {
             val nb = brain ?: CrBrain(ctx).also { brain = it }
             CrNeural.choose(st, enemyElixir, nb)
         } catch (e: Throwable) {
             AdviceLog.error("شبکهٔ آموزش‌دیده ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         } else null
+        val neuralPlay = neuralCandidate?.takeUnless { candidate ->
+            gyOn && st.hand.getOrNull(candidate.handIndex)?.name in CrGyPlan.reserved
+        }
         // The Graveyard / Poison rules decide those two cards; the general brain must not also play them.
-        val gyOn = CrGyPlan.matches(st)
         val gyPlay = if (gyOn) try { CrGyPlan.choose(st, enemyElixir) } catch (e: Throwable) { null } else null
         val readySaved = st.ready.copyOf()
         if (gyOn) for (i in 0..3) if (st.hand[i]?.name in CrGyPlan.reserved) st.ready[i] = false
