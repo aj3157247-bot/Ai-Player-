@@ -44,6 +44,19 @@ object CrRecorder {
         states.append(JSONObject().put("ms", SystemClock.elapsedRealtime()).put("note", message).toString()).append('\n')
     }
 
+    /** What the bot's own read of the screen found (the bot already reads every frame, so this costs nothing extra). */
+    @Synchronized
+    fun noteState(st: CrState, enemyElixir: Float) {
+        if (!botGames || session == 0L) return
+        try {
+            states.append(JSONObject().put("ms", SystemClock.elapsedRealtime()).put("state", true)
+                .put("elixir", st.elixir).put("oppElixir", enemyElixir.toDouble()).put("time", st.timeLeft).put("overtime", st.overtime)
+                .put("hand", JSONArray(st.hand.map { it?.name ?: "" })).put("ready", JSONArray(st.ready.toList()))
+                .put("towers", JSONObject(st.towers))
+                .put("tracks", JSONArray(st.tracks.map { describe(it) })).toString()).append('\n')
+        } catch (_: Throwable) { }
+    }
+
     @Synchronized
     fun add(context: Context, frame: Bitmap, bot: Boolean = false) {
         val now = SystemClock.elapsedRealtime()

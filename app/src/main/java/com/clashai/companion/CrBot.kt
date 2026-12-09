@@ -163,6 +163,7 @@ object CrBot {
         prevTimeLeft = st.timeLeft
         judgeOutcomes(st, now)
         val enemyElixir = oppElixir.update(st, vv.data, now)
+        CrRecorder.noteState(st, enemyElixir)
         // Who the opponent is: deck style, favourite lane, cycle (which cards are in their hand) and the card they
         // are most likely to play next. A failure here only costs the prediction, never the play.
         val oppCtx: OppContext? = try {
