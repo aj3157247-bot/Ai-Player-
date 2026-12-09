@@ -1,5 +1,7 @@
 package com.aiplayer.companion
 
+import kotlin.math.roundToInt
+
 /**
  * Rules for the Graveyard / Poison deck (Graveyard, Poison, Knight, Barbarian Barrel, Skeletons, Furnace,
  * Ice Wizard, Goblin Hut). Only Graveyard and Poison are decided here, because where and when they are cast decides
@@ -108,40 +110,79 @@ object CrGyPlan {
 
     private class Spot(val x: Int, val y: Int, val kind: String, val detail: String)
 
+    /** Match a detection to a repeated enemy track; velocity is measured in arena tiles/second. */
+    private fun trackFor(st: CrState, d: CrDet): CrTrackInfo? = st.tracks.asSequence()
+        .filter { !it.ally && it.unit == d.unit.name && it.hits >= 2 }
+        .map { it to Math.hypot(it.x - d.tx, it.y - d.ty) }
+        .filter { it.second <= 2.25 }
+        .minByOrNull { it.second }?.first
+
+    /** Predict where a moving troop will be when Poison's first useful damage ticks land. */
+    private fun poisonAim(st: CrState, d: CrDet): Pair<Double, Double> {
+        val tr = trackFor(st, d) ?: return d.tx.toDouble() to d.ty.toDouble()
+        val speed = Math.hypot(tr.vx, tr.vy)
+        // Stationary troops are targeted at their actual position, not an arbitrary offset.
+        if (speed < 0.22) return tr.x to tr.y
+        // Lead in the measured direction (including sideways/diagonal movement), but avoid over-leading.
+        val horizon = when {
+            speed >= 2.2 -> 1.15
+            speed >= 1.0 -> 1.30
+            else -> 1.45
+        }
+        val vx = tr.vx.coerceIn(-3.5, 3.5)
+        val vy = tr.vy.coerceIn(-3.5, 3.5)
+        return (tr.x + vx * horizon).coerceIn(0.0, 17.0) to
+            (tr.y + vy * horizon).coerceIn(0.0, 31.0)
+    }
+
+    private data class PoisonTarget(val det: CrDet, val x: Double, val y: Double, val weight: Double)
+
     private fun poisonSpot(st: CrState, foes: List<CrDet>, now: Long): Spot? {
         if (foes.isEmpty()) return null
-        // 1) Right after our Graveyard: poison the defenders that run at the skeletons.
+        val targets = foes.map { d ->
+            val p = poisonAim(st, d)
+            PoisonTarget(d, p.first, p.second, weight(d).toDouble())
+        }
+
+        // After Graveyard, centre Poison on the defenders' predicted positions.
         if (now - lastGraveyardAt in 1200L..9000L) {
-            val near = foes.filter { it.ty >= 17 && Math.abs(it.tx - lastGraveyardX) <= 6 }
-            val w = near.sumOf { weight(it).toDouble() }
-            // Do not spend four elixir on a single defender. A Graveyard follow-up needs
-            // at least two confidently detected troops and a meaningful combined value.
+            val near = targets.filter { it.det.ty >= 17 && Math.abs(it.det.tx - lastGraveyardX) <= 6 }
+            val w = near.sumOf { it.weight }
             if (near.size >= 2 && w >= 3.0) {
-                val cx = Math.round(near.map { it.tx }.average()).toInt().coerceIn(0, 17)
-                val cy = Math.round(near.map { it.ty }.average()).toInt().coerceIn(17, 30)
-                return Spot(cx, cy, "مدافعان گریوریارد", "%.1f".format(w))
+                val total = near.sumOf { it.weight }.coerceAtLeast(0.01)
+                val cx = near.sumOf { it.x * it.weight } / total
+                val cy = near.sumOf { it.y * it.weight } / total
+                return Spot(cx.roundToInt().coerceIn(0, 17), cy.roundToInt().coerceIn(17, 31),
+                    "مدافعان گریوریارد", "مرکز گروه با پیش‌بینی حرکت")
             }
         }
-        // 2) Troops walking toward our tower: cast ahead of them (toward us) so they walk into it and stay inside.
-        val walking = foes.filter { it.ty <= 22 }
-        var best: Spot? = null
+
+        // Find the densest cluster at predicted positions. Stationary groups stay centred exactly on them;
+        // moving groups are led in their actual direction instead of using the old fixed y-2 offset.
+        var best: List<PoisonTarget>? = null
         var bestW = 0.0
-        for (u in walking) {
-            val ay = if (u.ty <= 6) u.ty else (u.ty - 2)
-            val ax = u.tx
-            val inside = walking.filter {
-                val dx = (it.tx - ax).toDouble(); val dy = (it.ty - ay).toDouble()
-                dx * dx + dy * dy <= 3.3 * 3.3
+        for (anchor in targets) {
+            val cluster = targets.filter {
+                val dx = it.x - anchor.x
+                val dy = it.y - anchor.y
+                dx * dx + dy * dy <= 3.35 * 3.35
             }
-            val w = inside.sumOf { weight(it).toDouble() }
-            // Poison is a 4-elixir spell: require a real cluster, not one high-weight
-            // detection or a lone troop. This also reduces casts caused by duplicate/noisy detections.
-            if (inside.size >= 2 && w > bestW) {
+            val w = cluster.sumOf { it.weight }
+            if (cluster.size >= 2 && w > bestW) {
                 bestW = w
-                best = Spot(ax.coerceIn(0, 17), ay.coerceIn(1, 30), "جلوی نیروی دشمن", "%.1f".format(w))
+                best = cluster
             }
         }
-        // Worth four elixir only when it hits about four elixir of troops (a swarm, or a support behind a tank).
-        return if (best != null && bestW >= 4.0) best else null
+        val group = best ?: return null
+        if (bestW < 4.0) return null // Do not spend four elixir on a weak/single target.
+
+        val total = group.sumOf { it.weight }.coerceAtLeast(0.01)
+        val cx = group.sumOf { it.x * it.weight } / total
+        val cy = group.sumOf { it.y * it.weight } / total
+        val moving = group.count { t -> trackFor(st, t.det)?.let { Math.hypot(it.vx, it.vy) >= 0.22 } == true }
+        val stationary = group.size - moving
+        val kind = if (moving > 0) "جلوی مسیر حرکت نیروها" else "دقیقاً مرکز نیروهای ساکن"
+        val detail = "گروه ${group.size}؛ متحرک $moving؛ ساکن $stationary؛ ارزش ${"%.1f".format(bestW)}"
+        return Spot(cx.roundToInt().coerceIn(0, 17), cy.roundToInt().coerceIn(1, 31), kind, detail)
     }
 }
