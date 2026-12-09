@@ -941,7 +941,24 @@ class CrBrain(ctx: Context) {
         val m = levelOf(st)
         val base = buildWorld(st, m)
         // An X-Bow or Mortar they put down at their bridge is a threat too: it out-ranges our princess tower and wears it down.
-        val threats = st.enemies.filter { it.ty <= 18 || (it.ty <= 23 && it.unit.name in fastNames) || (it.unit.name in siegeNames && it.ty <= 26) }
+        // Forecast enemy positions a short distance ahead using the vision tracker's filtered velocity.
+        // This lets the tactical brain place interceptors where a moving threat will be, not where it was.
+        val forecastEnemies = st.enemies.map { enemy ->
+            val track = st.tracks.asSequence()
+                .filter { !it.ally && it.unit == enemy.unit.name && it.hits >= 2 }
+                .minByOrNull { kotlin.math.hypot(it.x - enemy.tx.toDouble(), it.y - enemy.ty.toDouble()) }
+            if (track == null) enemy else {
+                val dx = kotlin.math.abs(track.x - enemy.tx.toDouble())
+                val dy = kotlin.math.abs(track.y - enemy.ty.toDouble())
+                if (dx > 2.5 || dy > 2.5) enemy else {
+                    val horizon = 0.65
+                    val fx = (enemy.tx + track.vx * horizon).toInt().coerceIn(0, 17)
+                    val fy = (enemy.ty + track.vy * horizon).toInt().coerceIn(0, 31)
+                    CrDet(enemy.unit, false, fx, fy, enemy.conf)
+                }
+            }
+        }
+        val threats = forecastEnemies.filter { it.ty <= 18 || (it.ty <= 23 && it.unit.name in fastNames) || (it.unit.name in siegeNames && it.ty <= 26) }
         val threat = threats.isNotEmpty()
         val group: List<CrDet> = if (threat) mainGroup(threats) else emptyList()
         val dbl = st.overtime || (st.timeLeft in 0..60)
@@ -1053,7 +1070,7 @@ class CrBrain(ctx: Context) {
                 )
                 for (p in pre) if ((p[1] * 18 + p[0]) in tileSet) cand.add(p)
                 var added = 0
-                for (e in st.enemies.sortedBy { it.ty }) {
+                for (e in forecastEnemies.sortedBy { it.ty }) {
                     if (e.ty > 16) break
                     val p = intArrayOf(e.tx.coerceIn(1, 16), (e.ty - 2).coerceIn(5, 13))
                     if ((p[1] * 18 + p[0]) in tileSet) {

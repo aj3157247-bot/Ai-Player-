@@ -65,9 +65,35 @@ object CrHungarian {
 /** One unit followed over frames (tile coordinates: x from the left, y up from the bottom). */
 class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var conf: Double, det: CrScoredDet, val born: Double, val nUnits: Int) {
     val sideVotes = doubleArrayOf(0.0, 0.0)
+    private val motion = CrKalman2D(x, y)
     var vx = 0.0
+        private set
     var vy = 0.0
+        private set
     var hits = 1
+
+    fun predict(dt: Double) {
+        motion.predict(dt)
+        x = motion.x
+        y = motion.y
+        vx = motion.vx
+        vy = motion.vy
+    }
+
+    fun correctMotion(mx: Double, my: Double, confidence: Double) {
+        motion.correct(mx, my, confidence)
+        x = motion.x
+        y = motion.y
+        vx = motion.vx
+        vy = motion.vy
+    }
+
+    fun stopMotion() {
+        // Buildings are stationary; do not let detector jitter create artificial movement.
+        motion.freeze()
+        vx = 0.0
+        vy = 0.0
+    }
     val scores = Array(2) { s -> DoubleArray(nUnits) { u -> det.scores[s][u].toDouble() } }
     val totalScores = Array(2) { s -> DoubleArray(nUnits) { u -> det.scores[s][u].toDouble() } }
     /** The tile where it was first detected (a unit is first seen close to where it was deployed). */
@@ -130,21 +156,17 @@ class CrTracker(private val data: CrData) {
         last = null
     }
 
-    private fun clamp(v: Double) = Math.min(Math.max(v, -MAX_SPEED), MAX_SPEED)
-
     fun step(dets: List<CrScoredDet>, sides: List<Int>, now: Double) {
         val l = last
         val dt = if (l == null) 0.0 else Math.max(now - l, 0.0)
         last = now
         if (dt > MAX_COAST) tracks.clear()
-        for (t in tracks) {
-            t.x += t.vx * dt
-            t.y += t.vy * dt
-        }
+        for (t in tracks) t.predict(dt)
         val matchedTracks = HashSet<Int>()
         val matchedDets = HashSet<Int>()
         if (tracks.isNotEmpty() && dets.isNotEmpty()) {
             val cost = Array(tracks.size) { DoubleArray(dets.size) { 1e6 } }
+            val gates = DoubleArray(tracks.size) { GATE }
             for (t in tracks.indices) {
                 val tr = tracks[t]
                 val unit = tr.bestUnit()
@@ -152,14 +174,19 @@ class CrTracker(private val data: CrData) {
                 for (d in dets.indices) {
                     val det = dets[d]
                     val dist = Math.hypot(det.tx - tr.x, det.ty - tr.y)
-                    if (dist > GATE) continue
-                    cost[t][d] = dist + (if (det.unit != unit) RENAME_COST else 0.0) + (if (sides[d] != side) SIDE_COST else 0.0)
+                    // Moving units can travel farther between slow screen captures; the gate expands
+                    // with predicted speed but remains bounded to avoid identity swaps in crowded fights.
+                    val gate = GATE + Math.min(1.6, Math.hypot(tr.vx, tr.vy) * Math.min(dt, 1.0) * 0.55)
+                    gates[t] = gate
+                    if (dist > gate) continue
+                    val confidenceCost = (1.0 - det.conf.coerceIn(0f, 1f)) * 0.35
+                    cost[t][d] = dist + confidenceCost + (if (det.unit != unit) RENAME_COST else 0.0) + (if (sides[d] != side) SIDE_COST else 0.0)
                 }
             }
             val match = CrHungarian.solve(cost, tracks.size, dets.size)
             for (t in tracks.indices) {
                 val d = match[t]
-                if (d >= 0 && cost[t][d] < GATE + RENAME_COST) {
+                if (d >= 0 && cost[t][d] < gates[t] + RENAME_COST + SIDE_COST + 0.5) {
                     match(tracks[t], dets[d], now)
                     matchedTracks.add(t)
                     matchedDets.add(d)
@@ -176,21 +203,10 @@ class CrTracker(private val data: CrData) {
     private fun match(tr: CrTrack, det: CrScoredDet, now: Double) {
         val x = det.tx.toDouble()
         val y = det.ty.toDouble()
-        val ox = tr.x
-        val oy = tr.y
-        tr.x += POSITION_WEIGHT * (x - tr.x)
-        tr.y += POSITION_WEIGHT * (y - tr.y)
-        val since = now - tr.seen
-        if (since > 0) {
-            tr.vx = clamp(tr.vx + SPEED_WEIGHT * (x - ox) / since)
-            tr.vy = clamp(tr.vy + SPEED_WEIGHT * (y - oy) / since)
-        }
+        tr.correctMotion(x, y, det.conf.toDouble())
         tr.record(det)
-        if (data.units[tr.bestUnit()].building) {
-            tr.vx = 0.0
-            tr.vy = 0.0
-        }
-        tr.conf += CONF_WEIGHT * (det.conf - tr.conf)
+        if (data.units[tr.bestUnit()].building) tr.stopMotion()
+        tr.conf += 0.45 * (det.conf - tr.conf)
         tr.seen = now
         tr.hits += 1
     }
@@ -205,10 +221,7 @@ class CrTracker(private val data: CrData) {
         const val RENAME_COST = 1.0
         const val SIDE_COST = 2.0
         const val MAX_COAST = 2.5  // a phone read takes 0.5-1 s; with 0.6 every track was dropped before its second sighting
-        const val POSITION_WEIGHT = 0.7
-        const val SPEED_WEIGHT = 0.4
-        const val CONF_WEIGHT = 0.5
-        const val MAX_SPEED = 3.0
+        const val MAX_SPEED = 3.5
     }
 }
 

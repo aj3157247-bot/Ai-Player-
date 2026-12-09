@@ -16,7 +16,9 @@ class CrTrackInfo(
     val startX: Double,
     val startY: Double,
     val born: Double,
-    val hits: Int
+    val hits: Int,
+    val vx: Double = 0.0,
+    val vy: Double = 0.0
 )
 
 class CrState(
@@ -560,7 +562,7 @@ class CrVision(ctx: Context) {
         val infos = ArrayList<CrTrackInfo>()
         for (t in unitTracker.tracks) {
             val u = if (t.ally) t.bestUnit(0, allyUnits, 0.0) else t.bestUnit(1, favIdx, fav.second.toDouble())
-            infos.add(CrTrackInfo(t.id, data.units[u].name, t.ally, t.x, t.y, t.startX, t.startY, t.born, t.hits))
+            infos.add(CrTrackInfo(t.id, data.units[u].name, t.ally, t.x, t.y, t.startX, t.startY, t.born, t.hits, t.vx, t.vy))
         }
         return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, seen.toList(), infos, handVisible)
     }
