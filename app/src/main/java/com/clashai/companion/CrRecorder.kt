@@ -21,6 +21,9 @@ import java.util.zip.ZipOutputStream
 object CrRecorder {
     private const val EVERY_MS = 300L
     private const val PART_BYTES = 20L * 1024 * 1024
+    /** A part is also saved every 90 s, so a battle is never lost if the app or the service is killed before Stop. */
+    private const val PART_MS = 90_000L
+    private var partAt = 0L
     private var zip: ZipOutputStream? = null
     private var file: File? = null
     private var ctx: Context? = null
@@ -75,8 +78,12 @@ object CrRecorder {
         }
         states.append(o.toString()).append('\n')
         if (!bot) AutoTouchService.setLearningBadge(true, "ضبط: $frames")
-        if (bytes >= PART_BYTES) close()
+        if (bytes >= PART_BYTES || now - partAt >= PART_MS) close()
     }
+
+    /** Save what has been recorded so far (called at the end of a battle); recording continues in a new part. */
+    @Synchronized
+    fun flush() { close() }
 
     private fun describe(t: CrTrackInfo) = JSONObject()
         .put("id", t.id).put("unit", t.unit).put("ally", t.ally)
@@ -85,6 +92,7 @@ object CrRecorder {
     private fun open() {
         part++
         bytes = 0L
+        partAt = SystemClock.elapsedRealtime()
         file = File(ctx!!.cacheDir, "record_${session}_part$part.zip")
         zip = ZipOutputStream(file!!.outputStream().buffered())
     }

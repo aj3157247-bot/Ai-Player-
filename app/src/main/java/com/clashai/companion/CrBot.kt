@@ -149,6 +149,7 @@ object CrBot {
         if (!st.inBattle) {
             if (wasInBattle) {
                 autoResult(lastSt)
+                CrRecorder.flush()
                 vv.reset(); oppElixir.reset(); CrGyPlan.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
             }
             synchronized(judging) { judging.clear() }
