@@ -20,9 +20,9 @@ import java.util.zip.ZipOutputStream
  */
 object CrRecorder {
     private const val EVERY_MS = 300L
-    private const val PART_BYTES = 20L * 1024 * 1024
-    /** A part is also saved every 90 s, so a battle is never lost if the app or the service is killed before Stop. */
-    private const val PART_MS = 90_000L
+    private const val PART_BYTES = 4L * 1024 * 1024
+    /** A part is also saved every 40 s, so a battle is never lost if the app or the service is killed before Stop. */
+    private const val PART_MS = 40_000L
     private var partAt = 0L
     private var zip: ZipOutputStream? = null
     private var file: File? = null
