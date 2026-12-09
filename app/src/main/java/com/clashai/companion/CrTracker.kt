@@ -233,7 +233,7 @@ class CrUnitTracker(private val data: CrData) {
         val outA = ArrayList<CrDet>()
         val outE = ArrayList<CrDet>()
         for (t in tracks) {
-            if (!(t.hits >= 2 || t.conf >= 0.7)) continue
+            if (!(t.hits >= 2 || t.conf >= 0.55)) continue
             val tx = Math.min(Math.max(Math.round(t.x).toInt(), 0), 17)
             val ty = Math.min(Math.max(Math.round(t.y).toInt(), 0), 31)
             if (t.ally) {

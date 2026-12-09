@@ -783,7 +783,8 @@ class CrVision(ctx: Context) {
             val base = c * plane
             for (r in 0 until rows) for (col in 0 until cols) {
                 val p = probs[base + r * cols + col]
-                if (p < 0.4f) continue
+                // Enemy units are read less surely than ours (the opponent's cards are unknown), so they pass at a lower bar.
+                if (p < (if (c % 2 == 1) 0.28f else 0.4f)) continue
                 var peak = true
                 if (p < 0.7f) {
                     var dr = -1
