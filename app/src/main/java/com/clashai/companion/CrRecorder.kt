@@ -117,21 +117,52 @@ object CrRecorder {
         bytes += data.size
     }
 
+    /** What happened to each part (saved into the next part as recorder_log.txt, so a lost part can be explained). */
+    private val recLog = StringBuilder()
+    private fun rlog(m: String) {
+        recLog.append(SystemClock.elapsedRealtime()).append(' ').append(m).append('\n')
+        if (recLog.length > 6000) recLog.delete(0, recLog.length - 4000)
+    }
+
     private fun close() {
         val z = zip ?: return
         val f = file ?: return
         val c = ctx ?: return
+        rlog("close part=$part frames=$frames bytes=$bytes")
         try {
             put("states.jsonl", states.toString().toByteArray())
+            if (recLog.isNotEmpty()) put("recorder_log.txt", recLog.toString().toByteArray())
             z.close()
+            rlog("zip closed size=${f.length()}")
             val where = export(c, f)
+            rlog("saved $where")
             AdviceLog.info("فایل ضبط ذخیره شد: $where")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            rlog("FAILED ${e.javaClass.simpleName}: ${e.message}")
             AdviceLog.error("ذخیرهٔ ضبط ناموفق بود: ${e.message}")
+            // Keep the part inside the app so it can be saved again later instead of being lost.
+            try { if (f.exists() && f.length() > 0L) f.copyTo(File(c.filesDir, "pending_" + f.name), overwrite = true) } catch (_: Throwable) { }
         }
         states.setLength(0)
         zip = null
         file = null
+        retryPending(c)
+    }
+
+    /** Parts that could not be saved before are tried again. */
+    private fun retryPending(c: Context) {
+        try {
+            val list = c.filesDir.listFiles { x -> x.name.startsWith("pending_record_") } ?: return
+            for (p in list) {
+                try {
+                    val where = export(c, p)
+                    rlog("retry saved $where")
+                    AdviceLog.info("بخش ذخیره‌نشدهٔ قبلی ذخیره شد: $where")
+                } catch (e: Throwable) {
+                    rlog("retry failed ${p.name}: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun export(c: Context, f: File): String {
