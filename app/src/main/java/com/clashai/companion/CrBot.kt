@@ -147,7 +147,7 @@ object CrBot {
         if (!st.inBattle) {
             if (wasInBattle) {
                 autoResult(lastSt)
-                vv.reset(); oppElixir.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
+                vv.reset(); oppElixir.reset(); CrGyPlan.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
             }
             synchronized(judging) { judging.clear() }
             return null
@@ -156,7 +156,7 @@ object CrBot {
         wasInBattle = true
         lastSt = st
         // A new battle starts without a non-battle frame in between: the timer jumps up.
-        if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); ownPlays.clear() }
+        if (prevTimeLeft >= 0 && !st.overtime && st.timeLeft > prevTimeLeft + 20) { oppElixir.reset(); CrGyPlan.reset(); ownPlays.clear() }
         prevTimeLeft = st.timeLeft
         judgeOutcomes(st, now)
         val enemyElixir = oppElixir.update(st, vv.data, now)
@@ -231,10 +231,16 @@ object CrBot {
             AdviceLog.error("شبکهٔ آموزش‌دیده ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         } else null
-        val brainPlay = if (deckPlay != null || neuralOn) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+        // The Graveyard / Poison rules decide those two cards; the general brain must not also play them.
+        val gyOn = CrGyPlan.matches(st)
+        val gyPlay = if (gyOn) try { CrGyPlan.choose(st, enemyElixir) } catch (e: Throwable) { null } else null
+        val readySaved = st.ready.copyOf()
+        if (gyOn) for (i in 0..3) if (st.hand[i]?.name in CrGyPlan.reserved) st.ready[i] = false
+        val brainPlay = if (deckPlay != null || neuralOn || gyPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
             AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         }
+        readySaved.copyInto(st.ready)
         lastThinkMs = System.currentTimeMillis() - thinkStart
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
@@ -243,7 +249,7 @@ object CrBot {
         val policyAllowed = !(b != null && threatNow && st.elixir < 9)
         // Priority: specialised deck plan -> general tactical simulation -> validated learned placement -> safe policy.
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
-        val play = if (neuralOn && deckPlay == null) neuralPlay else (deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+        val play = if (gyPlay != null) gyPlay else if (neuralOn && deckPlay == null) neuralPlay else (deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
             (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null))
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
