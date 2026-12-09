@@ -71,6 +71,8 @@ class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var c
     var vy = 0.0
         private set
     var hits = 1
+    /** Unit index fixed from our own play history (the card we put down there); -1 when not known. Only used for our side. */
+    var forced = -1
     /** Last time (seconds) the filtered speed was above the stop threshold. */
     var movedAt = born
     /** Frames in a row without a matching detection (hidden behind a building or an effect); 0 when just seen. */
@@ -137,6 +139,7 @@ class CrTrack(val id: Int, var x: Double, var y: Double, var seen: Double, var c
 
     /** The unit (index) it most likely is, from the scores for [side] (best side if -1). */
     fun bestUnit(side: Int = -1, favoured: Set<Int> = emptySet(), others: Double = 1.0, recent: Boolean = true): Int {
+        if (forced >= 0 && (side == 0 || (side < 0 && bestSide() == 0))) return forced
         val summed = if (recent) scores else totalScores
         val sd = if (side < 0) bestSide() else side
         var rated = summed[sd].copyOf()
@@ -249,7 +252,38 @@ class CrUnitTracker(private val data: CrData) {
     val tracker = CrTracker(data)
     val tracks: List<CrTrack> get() = tracker.tracks
 
-    fun reset() = tracker.reset()
+    /** A card we put down: its units, where, and when (same clock as [update]'s now). */
+    private class Deploy(val t: Double, val tx: Int, val ty: Int, val units: List<Int>)
+    private val deploys = ArrayList<Deploy>()
+
+    fun reset() {
+        tracker.reset()
+        deploys.clear()
+    }
+
+    /** We know which card we played where: a new unit of ours appearing there is that card's unit, whatever the model says. */
+    fun notePlay(units: List<Int>, tx: Int, ty: Int, now: Double) {
+        if (units.isNotEmpty()) deploys.add(Deploy(now, tx, ty, units))
+    }
+
+    private fun claim(now: Double) {
+        deploys.removeAll { now - it.t > 12.0 }
+        if (deploys.isEmpty()) return
+        for (t in tracks) {
+            if (t.forced >= 0 || !t.ally) continue
+            var best: Deploy? = null
+            var bestD = 1e9
+            for (d in deploys) {
+                if (t.born < d.t - 0.5 || t.born > d.t + 6.0) continue
+                val dist = Math.hypot(t.startX - d.tx, t.startY - d.ty)
+                if (dist <= 5.5 && dist < bestD) { best = d; bestD = dist }
+            }
+            val d = best ?: continue
+            var u = d.units[0]
+            if (d.units.size > 1) for (c in d.units) if (t.totalScores[0][c] > t.totalScores[0][u]) u = c
+            t.forced = u
+        }
+    }
 
     fun update(allies: List<CrScoredDet>, enemies: List<CrScoredDet>, now: Double, opponent: CrOpponent, allyUnits: Set<Int>): Pair<List<CrDet>, List<CrDet>> {
         val dets = ArrayList<CrScoredDet>()
@@ -259,6 +293,7 @@ class CrUnitTracker(private val data: CrData) {
         for (i in allies.indices) sides.add(0)
         for (i in enemies.indices) sides.add(1)
         tracker.step(dets, sides, now)
+        claim(now)
         val fav = opponent.favour()
         val favIdx = HashSet<Int>()
         for (u in data.units.indices) if (data.units[u].name in fav.first) favIdx.add(u)

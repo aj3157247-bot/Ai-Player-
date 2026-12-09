@@ -567,6 +567,13 @@ class CrVision(ctx: Context) {
         return CrState(true, elixir, lastTimer, lastOvertime, hand, handArt, next, ready, towers, allies, enemies, opponent.cards, seen.toList(), infos, handVisible)
     }
 
+    /** The bot just played [card] at tile (tx, ty): units of ours that appear there are named from the card, not guessed. */
+    fun notePlay(card: CrCard, tx: Int, ty: Int) {
+        val idx = ArrayList<Int>()
+        for (n in card.units) { val i = data.units.indexOfFirst { it.name == n }; if (i >= 0) idx.add(i) }
+        unitTracker.notePlay(idx, tx, ty, System.nanoTime() / 1e9)
+    }
+
     private fun isColoured(c: Crop): Boolean {
         val x0 = (0.2f * c.w).toInt()
         val x1 = (0.8f * c.w).toInt()

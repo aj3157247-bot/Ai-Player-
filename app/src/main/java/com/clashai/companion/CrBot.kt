@@ -322,6 +322,7 @@ object CrBot {
         inFlightUntil = now + 600L
         vv.holdBlockedUntil = now + 1800L
         AdviceLog.info("$head | انتخاب ${chosenCard.name} | ${play.note} | ${b?.lastExplain ?: ""} | ارسال یک‌جای لمس کارت و زمین")
+        vv.notePlay(chosenCard, play.tx, play.ty)
         return GameAction.Play(card[0], card[1], tile[0], tile[1], "${chosenCard.name} ← ${play.note}")
     }
 
