@@ -248,7 +248,9 @@ object CrBot {
         val gyPlay = if (gyOn) try { CrGyPlan.choose(st, enemyElixir) } catch (e: Throwable) { null } else null
         val readySaved = st.ready.copyOf()
         if (gyOn) for (i in 0..3) if (st.hand[i]?.name in CrGyPlan.reserved) st.ready[i] = false
-        val brainPlay = if (deckPlay != null || neuralOn || gyPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+        // If the neural policy is enabled but cannot produce a safe action, do not deadlock
+        // the whole decision pipeline: allow the tactical brain and safe policy to act as fallbacks.
+        val brainPlay = if (deckPlay != null || neuralPlay != null || gyPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
             AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         }
@@ -261,8 +263,10 @@ object CrBot {
         val policyAllowed = !(b != null && threatNow && st.elixir < 9)
         // Priority: specialised deck plan -> general tactical simulation -> validated learned placement -> safe policy.
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
-        val play = if (gyPlay != null) gyPlay else if (neuralOn && deckPlay == null) neuralPlay else (deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
-            (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null))
+        // Arbitration is null-safe: an enabled model that abstains is not the same as a chosen action.
+        // Specialised Graveyard/Poison rules remain authoritative for their reserved cards.
+        val play = gyPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+            (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait

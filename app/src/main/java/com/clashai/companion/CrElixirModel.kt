@@ -64,9 +64,13 @@ class CrElixirModel {
         elixir = Math.min(10.0, elixir + dt * rate)
         var sawPlay = false
         for (t in st.tracks) {
-            if (t.ally || t.hits < 3) continue
-            if (!counted.add(t.id)) continue
+            // Ignore weak or short-lived tracks: a false unit name must not spend imaginary elixir.
+            if (t.ally || t.hits < 3 || t.conf < 0.48) continue
+            if (t.id in counted) continue
+            // Resolve the unit against the opponent deck BEFORE marking this track as handled.
+            // An initially ambiguous unit may become identifiable after more cards are observed.
             val card = cardOfUnit(data, t.unit, st.opponentCards) ?: continue
+            counted.add(t.id)
             val last = lastCard[card.name] ?: 0L
             if (nowMs - last < 1500L) continue
             lastCard[card.name] = nowMs
