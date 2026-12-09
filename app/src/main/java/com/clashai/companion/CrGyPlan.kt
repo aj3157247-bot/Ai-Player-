@@ -64,7 +64,8 @@ object CrGyPlan {
         lastWhy = ""
         val now = System.currentTimeMillis()
         val dbl = st.overtime || (st.timeLeft in 0..60)
-        val foes = st.enemies.filter { !it.unit.building }
+        // Ignore buildings and very weak visual guesses: Poison must be based on real troop evidence.
+        val foes = st.enemies.filter { !it.unit.building && it.conf >= 0.35f }
 
         // Poison first: it answers something that is happening now.
         val pi = handIndex(st, "poison")
@@ -113,7 +114,9 @@ object CrGyPlan {
         if (now - lastGraveyardAt in 1200L..9000L) {
             val near = foes.filter { it.ty >= 17 && Math.abs(it.tx - lastGraveyardX) <= 6 }
             val w = near.sumOf { weight(it).toDouble() }
-            if (near.isNotEmpty() && w >= 2.0) {
+            // Do not spend four elixir on a single defender. A Graveyard follow-up needs
+            // at least two confidently detected troops and a meaningful combined value.
+            if (near.size >= 2 && w >= 3.0) {
                 val cx = Math.round(near.map { it.tx }.average()).toInt().coerceIn(0, 17)
                 val cy = Math.round(near.map { it.ty }.average()).toInt().coerceIn(17, 30)
                 return Spot(cx, cy, "مدافعان گریوریارد", "%.1f".format(w))
@@ -131,7 +134,9 @@ object CrGyPlan {
                 dx * dx + dy * dy <= 3.3 * 3.3
             }
             val w = inside.sumOf { weight(it).toDouble() }
-            if (w > bestW) {
+            // Poison is a 4-elixir spell: require a real cluster, not one high-weight
+            // detection or a lone troop. This also reduces casts caused by duplicate/noisy detections.
+            if (inside.size >= 2 && w > bestW) {
                 bestW = w
                 best = Spot(ax.coerceIn(0, 17), ay.coerceIn(1, 30), "جلوی نیروی دشمن", "%.1f".format(w))
             }
