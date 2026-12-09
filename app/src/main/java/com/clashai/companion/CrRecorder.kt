@@ -122,22 +122,39 @@ object CrRecorder {
     }
 
     private fun export(c: Context, f: File): String {
+        val size = f.length()
+        if (size <= 0L) error("فایل ضبط خالی است")
         if (Build.VERSION.SDK_INT >= 29) {
-            val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, f.name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
-                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AiPlayer")
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, f.name)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AiPlayer")
+                    put(MediaStore.Downloads.IS_PENDING, 1)   // hidden from other apps until fully written
+                }
+                val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore")
+                var copied = 0L
+                c.contentResolver.openOutputStream(uri)!!.use { out ->
+                    f.inputStream().use { copied = it.copyTo(out) }
+                    out.flush()
+                }
+                if (copied != size) {
+                    c.contentResolver.delete(uri, null, null)
+                    error("اندازهٔ فایل ذخیره‌شده درست نیست ($copied از $size)")
+                }
+                val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                c.contentResolver.update(uri, done, null, null)
+                f.delete()
+                return "Download/AiPlayer/${f.name} (${size / 1024} KB)"
+            } catch (e: Exception) {
+                // Fall through to the app's own folder so the recording is not lost.
+                AdviceLog.error("ذخیره در Download ناموفق بود (${e.message}); در پوشهٔ برنامه ذخیره می‌شود")
             }
-            val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                ?: error("MediaStore")
-            c.contentResolver.openOutputStream(uri)!!.use { out -> f.inputStream().use { it.copyTo(out) } }
-            f.delete()
-            return "Download/AiPlayer/${f.name}"
         }
-        val target = File(c.getExternalFilesDir(null), f.name)
+        val target = File(c.getExternalFilesDir(null) ?: c.filesDir, f.name)
         f.copyTo(target, overwrite = true)
         f.delete()
-        return target.absolutePath
+        return target.absolutePath + " (${size / 1024} KB)"
     }
 
     @Synchronized
