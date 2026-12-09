@@ -25,7 +25,9 @@ object CrRecorder {
     private const val PART_MS = 40_000L
     private var partAt = 0L
     private var zip: ZipOutputStream? = null
-    private var file: File? = null
+    /** Each part is zipped in memory (about 4 MB) and written once, so no cache file can vanish or stay empty. */
+    private var mem: java.io.ByteArrayOutputStream? = null
+    private var partName = ""
     private var ctx: Context? = null
     private val states = StringBuilder()
     private var session = 0L
@@ -106,8 +108,10 @@ object CrRecorder {
         part++
         bytes = 0L
         partAt = SystemClock.elapsedRealtime()
-        file = File(ctx!!.cacheDir, "record_${session}_part$part.zip")
-        zip = ZipOutputStream(file!!.outputStream().buffered())
+        partName = "record_${session}_part$part.zip"
+        val m = java.io.ByteArrayOutputStream(5 * 1024 * 1024)
+        mem = m
+        zip = ZipOutputStream(m)
     }
 
     private fun put(name: String, data: ByteArray) {
@@ -126,26 +130,29 @@ object CrRecorder {
 
     private fun close() {
         val z = zip ?: return
-        val f = file ?: return
+        val m = mem ?: return
+        val name = partName
         val c = ctx ?: return
         rlog("close part=$part frames=$frames bytes=$bytes")
+        var data: ByteArray? = null
         try {
             put("states.jsonl", states.toString().toByteArray())
             if (recLog.isNotEmpty()) put("recorder_log.txt", recLog.toString().toByteArray())
             z.close()
-            rlog("zip closed size=${f.length()}")
-            val where = export(c, f)
+            data = m.toByteArray()
+            rlog("zip built size=${data.size}")
+            val where = export(c, name, data)
             rlog("saved $where")
             AdviceLog.info("فایل ضبط ذخیره شد: $where")
         } catch (e: Throwable) {
             rlog("FAILED ${e.javaClass.simpleName}: ${e.message}")
             AdviceLog.error("ذخیرهٔ ضبط ناموفق بود: ${e.message}")
             // Keep the part inside the app so it can be saved again later instead of being lost.
-            try { if (f.exists() && f.length() > 0L) f.copyTo(File(c.filesDir, "pending_" + f.name), overwrite = true) } catch (_: Throwable) { }
+            try { if (data != null && data.isNotEmpty()) File(c.filesDir, "pending_$name").writeBytes(data) } catch (_: Throwable) { }
         }
         states.setLength(0)
         zip = null
-        file = null
+        mem = null
         retryPending(c)
     }
 
@@ -155,7 +162,8 @@ object CrRecorder {
             val list = c.filesDir.listFiles { x -> x.name.startsWith("pending_record_") } ?: return
             for (p in list) {
                 try {
-                    val where = export(c, p)
+                    val where = export(c, p.name.removePrefix("pending_"), p.readBytes())
+                    p.delete()
                     rlog("retry saved $where")
                     AdviceLog.info("بخش ذخیره‌نشدهٔ قبلی ذخیره شد: $where")
                 } catch (e: Throwable) {
@@ -165,39 +173,34 @@ object CrRecorder {
         } catch (_: Throwable) { }
     }
 
-    private fun export(c: Context, f: File): String {
-        val size = f.length()
-        if (size <= 0L) error("فایل ضبط خالی است")
+    private fun export(c: Context, name: String, data: ByteArray): String {
+        val size = data.size
+        if (size <= 0) error("فایل ضبط خالی است")
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, f.name)
+                    put(MediaStore.Downloads.DISPLAY_NAME, name)
                     put(MediaStore.Downloads.MIME_TYPE, "application/zip")
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AiPlayer")
                     put(MediaStore.Downloads.IS_PENDING, 1)   // hidden from other apps until fully written
                 }
                 val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore")
-                var copied = 0L
-                c.contentResolver.openOutputStream(uri)!!.use { out ->
-                    f.inputStream().use { copied = it.copyTo(out) }
-                    out.flush()
-                }
-                if (copied != size) {
+                try {
+                    c.contentResolver.openOutputStream(uri)!!.use { out -> out.write(data); out.flush() }
+                } catch (e: Throwable) {
                     c.contentResolver.delete(uri, null, null)
-                    error("اندازهٔ فایل ذخیره‌شده درست نیست ($copied از $size)")
+                    throw e
                 }
                 val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
                 c.contentResolver.update(uri, done, null, null)
-                f.delete()
-                return "Download/AiPlayer/${f.name} (${size / 1024} KB)"
+                return "Download/AiPlayer/$name (${size / 1024} KB)"
             } catch (e: Exception) {
                 // Fall through to the app's own folder so the recording is not lost.
                 AdviceLog.error("ذخیره در Download ناموفق بود (${e.message}); در پوشهٔ برنامه ذخیره می‌شود")
             }
         }
-        val target = File(c.getExternalFilesDir(null) ?: c.filesDir, f.name)
-        f.copyTo(target, overwrite = true)
-        f.delete()
+        val target = File(c.getExternalFilesDir(null) ?: c.filesDir, name)
+        target.writeBytes(data)
         return target.absolutePath + " (${size / 1024} KB)"
     }
 
