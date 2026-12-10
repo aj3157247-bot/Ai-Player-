@@ -84,7 +84,16 @@ object CrGyPlan {
         if (gi >= 0 && now - lastGraveyardAt > 22_000L) {
             val inDanger = foes.any { it.ty <= 14 }
             val oppLow = enemyElixir <= 5.0f || (dbl && enemyElixir <= 6.5f)
-            if (!inDanger && (oppLow || st.elixir >= 9)) {
+            // Recorded game: Graveyard at 0:17 (elixir 6, the opponent still at its starting 5) left the bot at 1 elixir, and
+            // the first enemy push then took a princess tower. So: not in the first 45 seconds (the opponent's elixir guess is
+            // just its starting value then), and with at least 7 elixir (2 left for Poison or Skeletons), 6 when the opponent is
+            // nearly empty.
+            val elapsed = if (st.overtime) 200 else if (st.timeLeft >= 0) 180 - st.timeLeft else 90
+            val early = elapsed < 45 && st.elixir < 10
+            val enough = st.elixir >= 7 || (enemyElixir <= 3.0f && st.elixir >= 6)
+            if (early) lastWhy = "graveyard: هنوز زود است (۴۵ ثانیهٔ اول)"
+            else if (!enough) lastWhy = "graveyard: اکسیر کم (${st.elixir}؛ حداقل ۷)"
+            if (!early && enough && !inDanger && (oppLow || st.elixir >= 9)) {
                 val left = st.towers["left_enemy_princess"] ?: -1f
                 val right = st.towers["right_enemy_princess"] ?: -1f
                 val side = when {
@@ -103,7 +112,7 @@ object CrGyPlan {
                     return CrPlay(gi, tx, 25, "قاعدهٔ دک: graveyard کنار تاور ${if (side < 0) "چپ" else "راست"} حریف")
                 }
             }
-            lastWhy = "graveyard: وقتش نیست (دشمن ${"%.1f".format(enemyElixir)} اکسیر)"
+            if (lastWhy.isEmpty()) lastWhy = "graveyard: وقتش نیست (دشمن ${"%.1f".format(enemyElixir)} اکسیر)"
         }
         return null
     }
