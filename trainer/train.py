@@ -3,6 +3,8 @@
   python train.py --hours 10                      train for 10 hours (use all CPU cores)
   python train.py --hours 10 --deck graveyard,poison,goblinstein,barbarian_barrel,furnace,bomb_tower,electro_spirit,skeletons
 
+Default deck: Electro Giant, Bowler, Baby Dragon, Goblin Hut, Barbarian Barrel, Tornado, Lightning, Witch.
+
 Writes policy.json (the best policy so far, measured against the scripted player) and policy_last.json (resume point).
 """
 import argparse, ctypes, json, multiprocessing as mp, os, random, sys, time
@@ -12,7 +14,7 @@ from meta_decks import META
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Your deck: the bot plays this deck in 90% of the training games, against many different decks (see meta_decks.py).
-DEFAULT_DECK = "furnace,ice_wizard,knight,poison,barbarian_barrel,skeletons,goblin_hut,graveyard"
+DEFAULT_DECK = "electro_giant,bowler,baby_dragon,goblin_hut,barbarian_barrel,tornado,lightning,witch"
 LIB = None
 CARD_NAMES = None
 CARDS = None
@@ -83,10 +85,11 @@ def main():
     ap.add_argument("--games", type=int, default=6, help="games per candidate")
     ap.add_argument("--sigma", type=float, default=0.12)
     ap.add_argument("--lr", type=float, default=0.04)
-    ap.add_argument("--deck", default=DEFAULT_DECK, help="comma separated card names of YOUR deck (default: your Graveyard deck)")
+    ap.add_argument("--deck", default=DEFAULT_DECK, help="comma separated card names of YOUR deck (default: your Electro Giant deck)")
     ap.add_argument("--workers", type=int, default=0)
     ap.add_argument("--deck-share", type=float, default=0.9, help="share of games in which the bot plays YOUR deck")
     ap.add_argument("--meta-share", type=float, default=0.7, help="share of games against real meta decks (the rest random)")
+    ap.add_argument("--eval-games", type=int, default=600, help="games in the held-out check that decides which policy.json is kept (more = less lucky picks)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--max-gens", type=int, default=10 ** 9)
     ap.add_argument("--out", default=HERE, help="folder for policy.json / policy_last.json (use a Google Drive folder on Colab)")
@@ -143,8 +146,9 @@ def main():
             weights = [1.1 - w for w in rates.values()]
             print("weakest: " + ", ".join("%s %.0f%%" % (n, 100 * w) for n, w in sorted(rates.items(), key=lambda x: x[1])[:4]), flush=True)
         if gen % 5 == 0:
-            decks_e = make_decks(random.Random(999), 300, mine, a.deck_share, a.meta_share)
-            chunks = [(theta, 0, None, decks_e[i * 100:(i + 1) * 100], 100, 424242 + i) for i in range(3)]
+            n_chunks = max(3, a.eval_games // 100)
+            decks_e = make_decks(random.Random(999), n_chunks * 100, mine, a.deck_share, a.meta_share)
+            chunks = [(theta, 0, None, decks_e[i * 100:(i + 1) * 100], 100, 424242 + i) for i in range(n_chunks)]
             r = np.mean([x for x in mapf(evaluate, chunks)], axis=0)
             if gen % 20 == 0:
                 opp_theta = theta.copy()
