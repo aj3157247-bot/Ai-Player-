@@ -31,6 +31,10 @@ def init_worker():
     rc = LIB.cr_load(blob.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(blob))
     if rc != 0:
         raise RuntimeError("cr_load failed %d" % rc)
+    # simulator settings: tower levels, start elixir, domain randomisation (env CRSIM_JITTER / CRSIM_SPEED_JITTER)
+    LIB.cr_set_cfg.argtypes = [ctypes.POINTER(ctypes.c_double), ctypes.c_int]
+    c = data_pack.cfg(jitter=float(os.environ.get("CRSIM_JITTER", "0")), speed_jit=float(os.environ.get("CRSIM_SPEED_JITTER", "0")))
+    LIB.cr_set_cfg(c.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), len(c))
     NPARAM = LIB.cr_nparam()
     NFEAT = LIB.cr_nfeat()
 
@@ -91,9 +95,12 @@ def main():
     ap.add_argument("--meta-share", type=float, default=0.7, help="share of games against real meta decks (the rest random)")
     ap.add_argument("--eval-games", type=int, default=600, help="games in the held-out check that decides which policy.json is kept (more = less lucky picks)")
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--jitter", type=float, default=0.06, help="random +-share on every card's strength per game (so the bot does not exploit tiny simulator errors)")
+    ap.add_argument("--speed-jitter", type=float, default=0.05, help="random +-share on unit speeds per game")
     ap.add_argument("--max-gens", type=int, default=10 ** 9)
     ap.add_argument("--out", default=HERE, help="folder for policy.json / policy_last.json (use a Google Drive folder on Colab)")
     a = ap.parse_args()
+    os.environ["CRSIM_JITTER"] = str(a.jitter); os.environ["CRSIM_SPEED_JITTER"] = str(a.speed_jitter)
     init_worker()
     nw = a.workers or os.cpu_count() or 1
     pool = mp.Pool(nw, initializer=init_worker) if nw > 1 else None
