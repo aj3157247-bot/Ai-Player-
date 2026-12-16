@@ -28,7 +28,7 @@
 #define MAXE 480
 #define MAXP 320
 #define MAXF 96
-#define SF 13
+#define SF 21
 #define AF 20
 #define F_IN (SF + AF)
 #define H 24
@@ -95,6 +95,8 @@ typedef struct {   /* a spell that is on its way / active */
     int maxT, gndOnly;
 } F;
 
+typedef struct { float t, x; int cost, type, card; } HistPlay;
+
 typedef struct {
     E w[MAXE];
     P pr[MAXP];
@@ -105,6 +107,10 @@ typedef struct {
     int kingAct[2];
     float t, jit[2];
     uint64_t rs;
+    HistPlay history[2][32];       /* legacy troop/building aggregates: preserve F=41 semantics */
+    int history_n[2];
+    HistPlay card_history[2][32];  /* full observed cycle memory, including spells */
+    int card_history_n[2];
 } G;
 
 static inline uint64_t rnd(G *g) {
@@ -682,6 +688,55 @@ typedef struct {
     int pdeadE[2];
 } View;
 
+static void history_features(const G *g, int observer, float *f) {
+    for (int k = 0; k < 8; k++) f[k] = 0.f;
+
+    int side = 1 - observer;
+    int total = g->history_n[side];
+    if (total <= 0) {
+        f[5] = 1.f;
+        return;
+    }
+
+    int n = total < 8 ? total : 8;
+    int start = total - n;
+    const HistPlay *h = g->history[side];
+
+    float costSum = 0.f, recentSpend = 0.f;
+    float leftCost = 0.f, rightCost = 0.f, weightedSpend = 0.f;
+
+    for (int j = 0; j < n; j++) {
+        const HistPlay *p = &h[start + j];
+        float cost = (float)(p->cost > 0 ? p->cost : 1);
+        float age = fmaxf(0.f, g->t - p->t);
+        float localX = observer == 0 ? p->x : 18.f - p->x;
+
+        costSum += cost;
+        if (localX < 9.f) leftCost += cost;
+        else rightCost += cost;
+
+        if (age <= 8.f) recentSpend += cost;
+        weightedSpend += cost * expf(-age / 10.f);
+    }
+
+    f[0] = (float)n / 8.f;
+    f[1] = costSum / (float)n / 10.f;
+    f[2] = fminf(recentSpend / 20.f, 1.f);
+
+    float laneTotal = leftCost + rightCost;
+    f[3] = laneTotal > 0.f ? (leftCost - rightCost) / laneTotal : 0.f;
+
+    if (n >= 2) {
+        float elapsed = h[total - 1].t - h[start].t;
+        f[4] = fminf(elapsed / (float)(n - 1) / 10.f, 1.f);
+    }
+
+    float latestAge = fmaxf(0.f, g->t - h[total - 1].t);
+    f[5] = fminf(latestAge / 30.f, 1.f);
+    f[6] = (float)(h[total - 1].cost > 0 ? h[total - 1].cost : 1) / 10.f;
+    f[7] = fminf(weightedSpend / 20.f, 1.f);
+}
+
 static void make_view(G *g, int s, float oppGuess, View *v) {
     memset(v, 0, sizeof(View));
     float hpf[4] = {1, 1, 1, 1};
@@ -715,6 +770,7 @@ static void make_view(G *g, int s, float oppGuess, View *v) {
     v->sf[8] = oppGuess / 10.f;
     v->sf[9] = fminf(v->threatL / 10.f, 1.5f); v->sf[10] = fminf(v->threatR / 10.f, 1.5f);
     v->sf[11] = fminf(v->pushL / 10.f, 1.5f); v->sf[12] = fminf(v->pushR / 10.f, 1.5f);
+    history_features(g, s, &v->sf[13]);
     v->pdeadE[0] = hpf[2] <= 0.f; v->pdeadE[1] = hpf[3] <= 0.f;
 }
 
@@ -812,6 +868,29 @@ static int policy_nn(G *g, int s, const float *th, float oppGuess, int *slot, in
 
 /* a sturdier scripted player: it answers every real attack at once (cheapest card that is strong enough, in front of the
  * attacked tower), uses spells on clusters, keeps a little elixir in reserve, and pushes only when elixir is nearly full */
+/* Estimate where the opponent recently committed elixir using only observed plays.
+   A fresh, expensive commitment makes the opposite lane a better pressure target. */
+static int opponent_committed_left(const G *g, int observer, float *left_out, float *right_out) {
+    int side = 1 - observer;
+    int n = g->card_history_n[side];
+    float left = 0.f, right = 0.f;
+    int start = n > 8 ? n - 8 : 0;
+    for (int i = start; i < n; i++) {
+        const HistPlay *p = &g->card_history[side][i];
+        float age = fmaxf(0.f, g->t - p->t);
+        if (age > 18.f) continue;
+        float local_x = observer == 0 ? p->x : 18.f - p->x;
+        float value = (float)(p->cost > 0 ? p->cost : 1) * expf(-age / 9.f);
+        if (local_x < 9.f) left += value;
+        else right += value;
+    }
+    *left_out = left;
+    *right_out = right;
+    if (left > right * 1.35f && left - right > 1.5f) return 1;
+    if (right > left * 1.35f && right - left > 1.5f) return 0;
+    return -1;
+}
+
 static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *ty) {
     View v; make_view(g, s, oppGuess, &v);
     float tL = v.threatL, tR = v.threatR;
@@ -859,6 +938,9 @@ static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *t
         }
     } else if (el >= 8.5f) {
         int left = (v.pdeadE[0] && !v.pdeadE[1]) ? 1 : (v.pdeadE[1] && !v.pdeadE[0]) ? 0 : (v.pushL <= v.pushR);
+        float oppLeftSpend = 0.f, oppRightSpend = 0.f;
+        int committed = opponent_committed_left(g, s, &oppLeftSpend, &oppRightSpend);
+        if (committed >= 0 && !v.pdeadE[0] && !v.pdeadE[1]) left = !committed;
         int heavy = -1, cheap = -1;
         for (int i = 0; i < 4; i++) {
             int c = g->hand[s][i];
@@ -922,7 +1004,38 @@ static int play_slot(G *g, int s, int slot, int tx, int ty) {
     float wx = s == 0 ? tx + 0.5f : 17.5f - tx;
     float wy = s == 0 ? ty + 0.5f : 31.5f - ty;
     if (!cast_card(g, s, c, wx, wy)) return 0;
-    if (TRON && TRN < 400) { TR[TRN][0] = g->t; TR[TRN][1] = (float)s; TR[TRN][2] = (float)c; TR[TRN][3] = (float)tx; TR[TRN][4] = (float)ty; TRN++; }
+
+    /* Preserve legacy neural features: troop/building history only. */
+    if (D.type[c] != 1) {
+        int n = g->history_n[s];
+        if (n >= 32) {
+            memmove(&g->history[s][0], &g->history[s][1], 31 * sizeof(HistPlay));
+            n = 31;
+        }
+        g->history[s][n].t = g->t;
+        g->history[s][n].x = wx;
+        g->history[s][n].cost = D.cost[c];
+        g->history[s][n].type = D.type[c];
+        g->history[s][n].card = c;
+        g->history_n[s] = n + 1;
+    }
+
+    /* Full visible cycle memory; hidden hand and queue are never inspected. */
+    {
+        int n = g->card_history_n[s];
+        if (n >= 32) {
+            memmove(&g->card_history[s][0], &g->card_history[s][1], 31 * sizeof(HistPlay));
+            n = 31;
+        }
+        g->card_history[s][n].t = g->t;
+        g->card_history[s][n].x = wx;
+        g->card_history[s][n].cost = D.cost[c];
+        g->card_history[s][n].type = D.type[c];
+        g->card_history[s][n].card = c;
+        g->card_history_n[s] = n + 1;
+    }
+
+        if (TRON && TRN < 400) { TR[TRN][0] = g->t; TR[TRN][1] = (float)s; TR[TRN][2] = (float)c; TR[TRN][3] = (float)tx; TR[TRN][4] = (float)ty; TRN++; }
     g->elixir[s] -= D.cost[c];
     g->hand[s][slot] = g->queue[s][0];
     for (int k = 0; k < 3; k++) g->queue[s][k] = g->queue[s][k + 1];
@@ -935,6 +1048,7 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
     G *gp = (G *)malloc(sizeof(G));
     G *g = gp;
     init_game(g, seed);
+    float oppEstimate[2] = {CFG.startElixir, CFG.startElixir};
     const int *decks[2];
     decks[seat] = deckA; decks[1 - seat] = deckB;
     for (int s = 0; s < 2; s++) deal_cards(g, s, decks[s]);
@@ -942,17 +1056,25 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
     int done = 0;
     while (g->t < 300.f && !done) {
         float rate = elixir_rate(g->t);
-        for (int s = 0; s < 2; s++) g->elixir[s] = fminf(10.f, g->elixir[s] + rate * DT);
+        for (int s = 0; s < 2; s++) {
+            g->elixir[s] = fminf(10.f, g->elixir[s] + rate * DT);
+            oppEstimate[s] = fminf(10.f, oppEstimate[s] + rate * DT);
+        }
         for (int s = 0; s < 2; s++) {
             if (g->t < nextDecide[s]) continue;
             nextDecide[s] = g->t + 0.6f + rndf(g) * 0.6f;
-            float guess = g->elixir[1 - s] + (rndf(g) - 0.5f) * 3.f;
-            if (guess < 0) guess = 0; if (guess > 10) guess = 10;
+            float guess = oppEstimate[s];
+            if (guess < 0.f) guess = 0.f;
+            if (guess > 10.f) guess = 10.f;
             int slot = 0, tx = 0, ty = 0, ok;
             if (s == seat) ok = policy_nn(g, s, thA, guess, &slot, &tx, &ty);
             else ok = modeB == 1 ? policy_nn(g, s, thB, guess, &slot, &tx, &ty) : policy_script(g, s, guess, &slot, &tx, &ty);
             if (!ok) continue;
-            play_slot(g, s, slot, tx, ty);
+            int playedCard = g->hand[s][slot];
+            if (play_slot(g, s, slot, tx, ty) && playedCard >= 0) {
+                oppEstimate[1 - s] -= D.cost[playedCard];
+                if (oppEstimate[1 - s] < 0.f) oppEstimate[1 - s] = 0.f;
+            }
         }
         step(g);
         g->t += DT;
