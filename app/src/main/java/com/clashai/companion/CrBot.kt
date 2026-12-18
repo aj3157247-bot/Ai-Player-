@@ -186,7 +186,7 @@ object CrBot {
                 null
             }
         }
-        val head = "کلش رویال محلی | ⏱ ${lastReadMs}+${lastThinkMs}ms | لمس ✓$okPlays ✗$failPlays ${if (AutoTouchService.dragMode) "کشیدن" else "ضربه"} | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "")
+        val head = "کلش رویال محلی | ⏱ ${lastReadMs}+${lastThinkMs}ms | لمس ✓$okPlays ✗$failPlays ${if (AutoTouchService.dragMode) "کشیدن" else "ضربه"} | الکسیر ${st.elixir} | الکسیر حریف≈${"%.1f".format(enemyElixir)} | دشمن ${st.enemies.size} | $handText$own$opp$unk" + (if (deckMode) " | برنامهٔ دک | " + CrDeckPlan.opponentSummary(st, oppElixir.plays.toList()) else if (oppCtx != null && st.opponentCards.isNotEmpty()) " | " + CrOppProfile.describe(oppCtx) else "") + (if (FirstLightClient.enabled(ctx)) " | FL: " + FirstLightClient.status() else "")
         val sig = st.handArt.joinToString(",")
         // Did the last play really go down? If taps keep failing the bot changes its gesture (tap-tap <-> drag).
         if (verifyAt != 0L && now - verifyAt >= 1500L) {

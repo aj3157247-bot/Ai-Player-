@@ -20,6 +20,14 @@ object FirstLightClient {
     private var battleStart = 0L
     private var started = false
     @Volatile var lastNote: String = ""
+    @Volatile private var calls = 0
+    @Volatile private var plays = 0
+    @Volatile private var lastKind = ""
+    @Volatile private var lastMs = 0L
+
+    /** One short line for the status bar: how many requests, how many plays, last error. */
+    fun status(): String =
+        "درخواست $calls | حرکت $plays | آخرین $lastKind ${lastMs}ms" + (if (lastNote.isNotEmpty()) " | خطا: $lastNote" else "")
 
     fun reset() { started = false; battleStart = 0L }
 
@@ -32,8 +40,13 @@ object FirstLightClient {
         return try {
             val frame = frame(st, now - battleStart)
             if (!started) { post("/start", frame); started = true }
+            val t0 = System.currentTimeMillis()
             val r = post("/act", frame)
+            lastMs = System.currentTimeMillis() - t0
+            calls++
+            lastKind = r.optString("kind", "?")
             lastNote = r.optString("error", "")
+            if (lastKind == "play_card") plays++
             if (r.optString("kind") != "play_card") null
             else CrPlay(r.getInt("hand_slot"), r.getInt("tx"), r.getInt("ty"), "FirstLight")
         } catch (e: Throwable) {
