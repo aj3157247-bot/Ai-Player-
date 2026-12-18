@@ -14,6 +14,7 @@ import argparse
 import json
 import sys
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,6 +48,7 @@ class Bridge:
             torch.set_num_threads(2)
             self.service = PolicyService(load_policy_v4(args.checkpoint, device=args.device), device=args.device)
         self.match: Match | None = None
+        self.stats = {"acts": 0, "plays": 0, "errors": 0, "last_error": "", "last_kind": "", "model": "dry-run" if args.dry_run else str(args.checkpoint)}
 
     def start(self, frame):
         if self.service:
@@ -107,6 +109,17 @@ def make_handler(bridge):
                     t0 = time.time()
                     out = bridge.act(body.get("frame", body))
                     out["server_ms"] = int((time.time() - t0) * 1000)
+                    st = bridge.stats
+                    st["acts"] += 1
+                    st["last_kind"] = out.get("kind", "")
+                    if out.get("kind") == "play_card":
+                        st["plays"] += 1
+                    if out.get("error"):
+                        st["errors"] += 1
+                        st["last_error"] = out["error"]
+                        print("[act error]", out["error"], flush=True)
+                    elif st["acts"] <= 3 or st["acts"] % 50 == 0:
+                        print("[act]", st["acts"], out, flush=True)
                 elif path == "/end":
                     out = bridge.end()
                 else:
@@ -115,8 +128,19 @@ def make_handler(bridge):
                 data = json.dumps(out).encode()
                 self.send_response(200)
             except Exception as error:  # keep the bot alive: a bad frame must not crash the match
+                traceback.print_exc()
+                bridge.stats["errors"] += 1
+                bridge.stats["last_error"] = f"{type(error).__name__}: {error}"
                 data = json.dumps({"kind": "wait", "error": f"{type(error).__name__}: {error}"}).encode()
                 self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):  # noqa: N802  (open the tunnel address in a phone browser to check the server)
+            data = json.dumps({"ok": True, **bridge.stats}, ensure_ascii=False).encode()
+            self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
