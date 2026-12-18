@@ -110,6 +110,8 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var showKnow by remember { mutableStateOf(false) }
     var neuralText by remember { mutableStateOf(CrNeural.summary(appCtx)) }
     var neuralOn by remember { mutableStateOf(CrNeural.enabled(appCtx)) }
+    var flOn by remember { mutableStateOf(FirstLightClient.enabled(appCtx)) }
+    var flUrl by remember { mutableStateOf(FirstLightClient.url(appCtx)) }
     val policyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val msg = CrNeural.import(appCtx, uri)
@@ -291,6 +293,18 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Text(if (showKnow) "پنهان کردن آموخته‌ها" else "نمایش آنچه هوش مصنوعی آموخته")
                         }
                         if (showKnow) Text(knowDump, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("مدل FirstLight (اجرا در Colab)", style = MaterialTheme.typography.titleMedium)
+                        Text("نوت‌بوک firstlight_bridge/FirstLight_Colab.ipynb را در Colab اجرا کن و آدرس https که چاپ می‌کند را اینجا بگذار. اگر سرور در دسترس نباشد، ربات خودکار با مغز فعلی بازی می‌کند.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = flUrl, onValueChange = { flUrl = it; FirstLightClient.setUrl(appCtx, it) }, label = { Text("آدرس سرور (https://…)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Switch(checked = flOn, onCheckedChange = { FirstLightClient.setEnabled(appCtx, it); flOn = it })
+                            Text("FirstLight تصمیم بگیرد")
+                        }
+                        if (FirstLightClient.lastNote.isNotEmpty()) Text("آخرین پیام: " + FirstLightClient.lastNote, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

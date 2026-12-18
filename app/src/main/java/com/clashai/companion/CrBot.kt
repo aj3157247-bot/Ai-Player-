@@ -150,7 +150,7 @@ object CrBot {
             if (wasInBattle) {
                 autoResult(lastSt)
                 CrRecorder.flush()
-                vv.reset(); oppElixir.reset(); CrGyPlan.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
+                vv.reset(); oppElixir.reset(); CrGyPlan.reset(); FirstLightClient.reset(); ownPlays.clear(); prevTimeLeft = -1; wasInBattle = false
             }
             synchronized(judging) { judging.clear() }
             return null
@@ -239,8 +239,12 @@ object CrBot {
             AdviceLog.info("قاعدهٔ ایمنی دک: ${st.hand.getOrNull(deckCandidate.handIndex)?.name ?: "کارت"} تا تأیید برنامهٔ تخصصی اجرا نمی‌شود")
         }
         // The offline-trained neural policy (trainer folder), when installed and switched on, decides instead of the brain.
+        // FirstLight policy served from Colab/PC (optional; falls back silently to the rest when unreachable).
+        val flPlay = if (deckPlay == null && FirstLightClient.enabled(ctx)) FirstLightClient.choose(ctx, st)?.takeUnless { c ->
+            (gyOn && st.hand.getOrNull(c.handIndex)?.name in CrGyPlan.reserved) || !(st.ready.getOrNull(c.handIndex) ?: false)
+        } else null
         val neuralOn = CrNeural.isOn(ctx)
-        val neuralCandidate = if (neuralOn && deckPlay == null) try {
+        val neuralCandidate = if (neuralOn && deckPlay == null && flPlay == null) try {
             val nb = brain ?: CrBrain(ctx).also { brain = it }
             CrNeural.choose(st, enemyElixir, nb)
         } catch (e: Throwable) {
@@ -256,14 +260,14 @@ object CrBot {
         if (gyOn) for (i in 0..3) if (st.hand[i]?.name in CrGyPlan.reserved) st.ready[i] = false
         // If the neural policy is enabled but cannot produce a safe action, do not deadlock
         // the whole decision pipeline: allow the tactical brain and safe policy to act as fallbacks.
-        val brainPlay = if (deckPlay != null || neuralPlay != null || gyPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+        val brainPlay = if (deckPlay != null || neuralPlay != null || gyPlay != null || flPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
             AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         }
         readySaved.copyInto(st.ready)
         lastThinkMs = System.currentTimeMillis() - thinkStart
         CrMatchMetrics.recordThink(lastThinkMs)
-        CrMatchMetrics.setMode(if (gyPlay != null) "gy" else if (neuralPlay != null) "neural" else if (deckPlay != null) "deck" else "brain")
+        CrMatchMetrics.setMode(if (gyPlay != null) "gy" else if (flPlay != null) "firstlight" else if (neuralPlay != null) "neural" else if (deckPlay != null) "deck" else "brain")
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
@@ -273,7 +277,7 @@ object CrBot {
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
         // Arbitration is null-safe: an enabled model that abstains is not the same as a chosen action.
         // Specialised Graveyard/Poison rules remain authoritative for their reserved cards.
-        val play = gyPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+        val play = gyPlay ?: flPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
             (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
@@ -370,6 +374,7 @@ object CrBot {
     @Synchronized
     fun resetSession() {
         vision?.reset()
+        FirstLightClient.reset()
         oppElixir.reset()
         ownPlays.clear()
         prevTimeLeft = -1
