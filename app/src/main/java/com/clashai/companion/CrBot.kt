@@ -305,7 +305,10 @@ object CrBot {
         }
         // The screen is read about a second late: without a pause the bot throws several cards at one threat
         // and is left with no elixir.
-        if (now - lastSentAt < 2200L) {
+        // While defending, once the previous card has visibly left the hand the next one may follow after about a second
+        // (a fixed 2.2 s let a fast push reach the tower before the second defender was down).
+        val minGap = if (threatNow && sig != lastHandSig) 1100L else 2200L
+        if (now - lastSentAt < minGap) {
             AdviceLog.info("$head | مکث کوتاه بعد از کارت قبلی")
             return GameAction.Wait
         }
