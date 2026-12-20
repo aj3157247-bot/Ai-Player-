@@ -651,12 +651,11 @@ class CrBrain(ctx: Context) {
         val closest = group.minByOrNull { it.ty } ?: return null
         val left = closest.tx < 9
         var bld = false
-        var dep = 1f
         var ranged = false
         var splash = false
         for (s in info.summons) {
             val u = units[s.first] ?: continue
-            if (u.bld) { bld = true; dep = Math.max(dep, u.deploy) }
+            if (u.bld) bld = true
             if (u.rng >= 4f) ranged = true
             if (u.area > 0f) splash = true
         }
@@ -664,12 +663,8 @@ class CrBrain(ctx: Context) {
         val tx: Int
         val ty: Int
         if (bld) {
-            // The building pulls the attackers to the middle, away from the princess tower, and must be standing
-            // (deploy time) before they arrive: the faster they are and the closer, the further back it goes.
-            val spd = units[closest.unit.name]?.spd ?: 1.2f
-            val lead = (spd * (dep + 0.6f) + 2f).toInt()
             tx = if (left) 8 else 9
-            ty = (closest.ty - lead - 1).coerceIn(7, 10)
+            ty = 9
         } else if (ranged) {
             tx = if (left) 6 else 11
             ty = (closest.ty - 6).coerceIn(5, 9)
@@ -1172,8 +1167,6 @@ class CrBrain(ctx: Context) {
                             }
                         }
                     }
-                    // Sitting near 10 elixir throws elixir away: the fuller the bar, the less a play has to prove.
-                    if (info.type != "spell" && st.elixir > 8f) net += 0.6f * (st.elixir - 8f)
                     if (dbl) net += tune.dblAggro
                     if (lead > 0) net -= tune.leadCaution * lead else if (lead < 0) net += tune.catchUp * (-lead)
                 }
@@ -1215,7 +1208,7 @@ class CrBrain(ctx: Context) {
         }
         // Elixir must not overflow: at (nearly) full elixir something useful is played even when no single play beat the
         // simulator's bar. A cycle deck used to stand at 10 elixir for minutes while its hand was full.
-        if (st.elixir >= (if (dbl) 7.5f else 8.5f)) {
+        if (st.elixir >= (if (dbl) 8f else 9f)) {
             val idle = idlePlay(st, ply, tileSet, enemyElixir, pushLeft)
             if (idle != null) {
                 lastExplain = "مغز: جلوگیری از هدررفت اکسیر (" + idle.note + ")"
