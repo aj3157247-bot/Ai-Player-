@@ -1,0 +1,48 @@
+{
+  "status": "staged_not_runtime_integrated",
+  "source_files": [
+    {
+      "file": "app/src/main/java/com/firstlight/offline/AiDeckSettings.java",
+      "sha256": "795fbc68942fffcfa581e33e1866cc57cf90dd4a3c240309de312692cd663a3b",
+      "bytes": 5341
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/AiOpponentPicker.java",
+      "sha256": "3b8f0fdd21581e24bd59d14da0e65c91458ec60e30b14c351293c23a65e4d40d",
+      "bytes": 8939
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/BattlePickerRouter.java",
+      "sha256": "3e4e0d889d1abc5f843612b8236c3c51216560a1a2da23a7f069501145236489",
+      "bytes": 8989
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/GameOrtBootstrap.java",
+      "sha256": "753db226a769d7310d3f64116f7028a71fde7781ea811b955bdd7755e916cbb7",
+      "bytes": 6957
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/LoopbackProbeSession.java",
+      "sha256": "59d51ec7a3814317685a86943c4f90f748a8f5b1b0c5e8fe3749814cee592d51",
+      "bytes": 7315
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/OfflineBattleCoordinator.java",
+      "sha256": "5431fb549849053f76103f1d800c5421a6b6c8b21cfc587166fc1fbdd97bb228",
+      "bytes": 27253
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/OnDeviceOrtPolicy.java",
+      "sha256": "6cd47dc04cf497d91ac0cd92302ed45448627e343e068c92aefb2bc58226e8d1",
+      "bytes": 21695
+    },
+    {
+      "file": "app/src/main/java/com/firstlight/offline/RecurrentPolicySession.java",
+      "sha256": "822d4aa9d0ad1ea8f29fae0031d007a8a529f4e97c8dc47faeeccfc485530cd3",
+      "bytes": 11314
+    }
+  ],
+  "models_included": false,
+  "firstlight_checkpoints_in_zip": false,
+  "game_resources_in_zip": false
+}
