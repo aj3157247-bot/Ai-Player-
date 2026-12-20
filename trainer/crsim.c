@@ -28,7 +28,7 @@
 #define MAXE 480
 #define MAXP 320
 #define MAXF 96
-#define SF 149
+#define SF 21
 #define AF 20
 #define F_IN (SF + AF)
 #define H 24
@@ -95,7 +95,6 @@ typedef struct {   /* a spell that is on its way / active */
     int maxT, gndOnly;
 } F;
 
-#define MEM_CARD_FEATURES 128
 typedef struct { float t, x; int cost, type, card; } HistPlay;
 
 typedef struct {
@@ -107,14 +106,13 @@ typedef struct {
     int hand[2][4], queue[2][4];
     int kingAct[2];
     float t, jit[2];
-    float waste[2];   /* elixir thrown away by sitting at 10 */
     uint64_t rs;
-    HistPlay history[2][32];
+    HistPlay history[2][32];       /* legacy troop/building aggregates: preserve F=41 semantics */
     int history_n[2];
+    HistPlay card_history[2][32];  /* full observed cycle memory, including spells */
+    int card_history_n[2];
 } G;
 
-static float WASTE_PEN = 1.0f;
-static int WASTE_INIT = 0;
 static inline uint64_t rnd(G *g) {
     g->rs ^= g->rs << 13; g->rs ^= g->rs >> 7; g->rs ^= g->rs << 17;
     return g->rs;
@@ -659,7 +657,7 @@ static int cast_card(G *g, int side, int c, float x, float y) {
     f->dirY = side == 0 ? 1.f : -1.f;
     f->spU = (int)cd[C_SU0]; f->spN = (int)cd[C_SN0];
     if (f->spU < 0) { f->spU = -1; f->spN = 0; }
-    f->spawnT = 0.f; f->dotT = (f->dot > 0.f ? 0.5f : 0.f);
+    f->spawnT = 0.f; f->dotT = 0.f;
     if (cd[C_SPDMG] <= 0.f && f->dot <= 0.f && f->stun <= 0.f) f->waves = 0.f;
     if (f->line > 0.f) f->waves = 0.f;
     return 1;
@@ -691,7 +689,7 @@ typedef struct {
 } View;
 
 static void history_features(const G *g, int observer, float *f) {
-    for (int k = 0; k < 8 + MEM_CARD_FEATURES; k++) f[k] = 0.f;
+    for (int k = 0; k < 8; k++) f[k] = 0.f;
 
     int side = 1 - observer;
     int total = g->history_n[side];
@@ -737,15 +735,6 @@ static void history_features(const G *g, int observer, float *f) {
     f[5] = fminf(latestAge / 30.f, 1.f);
     f[6] = (float)(h[total - 1].cost > 0 ? h[total - 1].cost : 1) / 10.f;
     f[7] = fminf(weightedSpend / 20.f, 1.f);
-
-    /* Exact opponent-card memory: normalized distribution of last 32 plays. */
-    int mn = total < 32 ? total : 32;
-    int mstart = total - mn;
-    for (int j = mstart; j < total; j++) {
-        int card = h[j].card;
-        if (card >= 0 && card < MEM_CARD_FEATURES && mn > 0)
-            f[8 + card] += 1.f / (float)mn;
-    }
 }
 
 static void make_view(G *g, int s, float oppGuess, View *v) {
@@ -868,51 +857,6 @@ static int policy_nn(G *g, int s, const float *th, float oppGuess, int *slot, in
         int c = g->hand[s][i];
         if (c < 0 || D.cost[c] > g->elixir[s]) continue;
         int nc = candidates(&v, c, cand);
-
-        /* Extra spell candidates: centers of enemy clusters.
-           Existing NN features and weights remain unchanged. */
-        if (D.type[c] == 1 && D.spR[c] > 0.5f) {
-            int added = 0;
-            float radius = D.spR[c];
-            for (int ci = 0; ci < v.nen && added < 8 && nc < 40; ci++) {
-                float sx = 0.f, sy = 0.f, sw = 0.f;
-                int count = 0;
-                for (int j = 0; j < v.nen; j++) {
-                    float dx = v.en[j].x - v.en[ci].x;
-                    float dy = v.en[j].y - v.en[ci].y;
-                    if (sqrtf(dx*dx + dy*dy) <= radius * 0.85f) {
-                        float w = v.en[j].v > 0.05f ? v.en[j].v : 0.05f;
-                        sx += v.en[j].x * w;
-                        sy += v.en[j].y * w;
-                        sw += w;
-                        count++;
-                    }
-                }
-                if (count < 2 || sw <= 0.f) continue;
-
-                int cx = (int)(sx / sw);
-                int cy = (int)(sy / sw) - 1;
-                if (cx < 0) cx = 0;
-                if (cx > 17) cx = 17;
-                if (cy < 0) cy = 0;
-                if (cy > 31) cy = 31;
-
-                int duplicate = 0;
-                for (int z = 0; z < nc; z++) {
-                    if (cand[z][0] == cx && cand[z][1] == cy) {
-                        duplicate = 1;
-                        break;
-                    }
-                }
-                if (!duplicate) {
-                    cand[nc][0] = cx;
-                    cand[nc][1] = cy;
-                    nc++;
-                    added++;
-                }
-            }
-        }
-
         for (int k = 0; k < nc; k++) {
             action_feats(g, s, &v, c, cand[k][0], cand[k][1], x);
             float sc = nn_score(th, x);
@@ -924,6 +868,29 @@ static int policy_nn(G *g, int s, const float *th, float oppGuess, int *slot, in
 
 /* a sturdier scripted player: it answers every real attack at once (cheapest card that is strong enough, in front of the
  * attacked tower), uses spells on clusters, keeps a little elixir in reserve, and pushes only when elixir is nearly full */
+/* Estimate where the opponent recently committed elixir using only observed plays.
+   A fresh, expensive commitment makes the opposite lane a better pressure target. */
+static int opponent_committed_left(const G *g, int observer, float *left_out, float *right_out) {
+    int side = 1 - observer;
+    int n = g->card_history_n[side];
+    float left = 0.f, right = 0.f;
+    int start = n > 8 ? n - 8 : 0;
+    for (int i = start; i < n; i++) {
+        const HistPlay *p = &g->card_history[side][i];
+        float age = fmaxf(0.f, g->t - p->t);
+        if (age > 18.f) continue;
+        float local_x = observer == 0 ? p->x : 18.f - p->x;
+        float value = (float)(p->cost > 0 ? p->cost : 1) * expf(-age / 9.f);
+        if (local_x < 9.f) left += value;
+        else right += value;
+    }
+    *left_out = left;
+    *right_out = right;
+    if (left > right * 1.35f && left - right > 1.5f) return 1;
+    if (right > left * 1.35f && right - left > 1.5f) return 0;
+    return -1;
+}
+
 static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *ty) {
     View v; make_view(g, s, oppGuess, &v);
     float tL = v.threatL, tR = v.threatR;
@@ -971,6 +938,9 @@ static int policy_script(G *g, int s, float oppGuess, int *slot, int *tx, int *t
         }
     } else if (el >= 8.5f) {
         int left = (v.pdeadE[0] && !v.pdeadE[1]) ? 1 : (v.pdeadE[1] && !v.pdeadE[0]) ? 0 : (v.pushL <= v.pushR);
+        float oppLeftSpend = 0.f, oppRightSpend = 0.f;
+        int committed = opponent_committed_left(g, s, &oppLeftSpend, &oppRightSpend);
+        if (committed >= 0 && !v.pdeadE[0] && !v.pdeadE[1]) left = !committed;
         int heavy = -1, cheap = -1;
         for (int i = 0; i < 4; i++) {
             int c = g->hand[s][i];
@@ -1035,12 +1005,11 @@ static int play_slot(G *g, int s, int slot, int tx, int ty) {
     float wy = s == 0 ? ty + 0.5f : 31.5f - ty;
     if (!cast_card(g, s, c, wx, wy)) return 0;
 
-    /* Record ALL opponent cards, including spells, for memory features. */
-    {
+    /* Preserve legacy neural features: troop/building history only. */
+    if (D.type[c] != 1) {
         int n = g->history_n[s];
         if (n >= 32) {
-            memmove(&g->history[s][0], &g->history[s][1],
-                    31 * sizeof(HistPlay));
+            memmove(&g->history[s][0], &g->history[s][1], 31 * sizeof(HistPlay));
             n = 31;
         }
         g->history[s][n].t = g->t;
@@ -1051,7 +1020,22 @@ static int play_slot(G *g, int s, int slot, int tx, int ty) {
         g->history_n[s] = n + 1;
     }
 
-    if (TRON && TRN < 400) { TR[TRN][0] = g->t; TR[TRN][1] = (float)s; TR[TRN][2] = (float)c; TR[TRN][3] = (float)tx; TR[TRN][4] = (float)ty; TRN++; }
+    /* Full visible cycle memory; hidden hand and queue are never inspected. */
+    {
+        int n = g->card_history_n[s];
+        if (n >= 32) {
+            memmove(&g->card_history[s][0], &g->card_history[s][1], 31 * sizeof(HistPlay));
+            n = 31;
+        }
+        g->card_history[s][n].t = g->t;
+        g->card_history[s][n].x = wx;
+        g->card_history[s][n].cost = D.cost[c];
+        g->card_history[s][n].type = D.type[c];
+        g->card_history[s][n].card = c;
+        g->card_history_n[s] = n + 1;
+    }
+
+        if (TRON && TRN < 400) { TR[TRN][0] = g->t; TR[TRN][1] = (float)s; TR[TRN][2] = (float)c; TR[TRN][3] = (float)tx; TR[TRN][4] = (float)ty; TRN++; }
     g->elixir[s] -= D.cost[c];
     g->hand[s][slot] = g->queue[s][0];
     for (int k = 0; k < 3; k++) g->queue[s][k] = g->queue[s][k + 1];
@@ -1064,8 +1048,6 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
     G *gp = (G *)malloc(sizeof(G));
     G *g = gp;
     init_game(g, seed);
-    g->waste[0] = g->waste[1] = 0.f;
-    if (!WASTE_INIT) { const char *e = getenv("CRSIM_WASTE_PEN"); if (e) WASTE_PEN = (float)atof(e); WASTE_INIT = 1; }
     float oppEstimate[2] = {CFG.startElixir, CFG.startElixir};
     const int *decks[2];
     decks[seat] = deckA; decks[1 - seat] = deckB;
@@ -1075,7 +1057,7 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
     while (g->t < 300.f && !done) {
         float rate = elixir_rate(g->t);
         for (int s = 0; s < 2; s++) {
-            { float raw = g->elixir[s] + rate * DT; float cap = fminf(10.f, raw); g->waste[s] += raw - cap; g->elixir[s] = cap; }
+            g->elixir[s] = fminf(10.f, g->elixir[s] + rate * DT);
             oppEstimate[s] = fminf(10.f, oppEstimate[s] + rate * DT);
         }
         for (int s = 0; s < 2; s++) {
@@ -1109,12 +1091,9 @@ static float play_game(const float *thA, int modeB, const float *thB, const int 
         float w0 = weakest_tower(g, 0), w1 = weakest_tower(g, 1);
         if (w0 != w1) tie = ((seat == 0 ? w0 > w1 : w1 > w0) ? 1.f : -1.f) * 0.05f;
     }
-    float wasteA = g->waste[seat];
     free(gp);
     *cA = ca; *cB = cb;
     float sc = (ca - cb) / 3.f + 0.35f * (fa - fb) + tie;
-    /* RoyaleFish-style personal overflow cost: 0.0225 per elixir wasted beyond a grace of 4 (trained seat only) */
-    { float w = wasteA - 4.f; if (w > 0.f) sc -= WASTE_PEN * 0.0225f * w; }
     return sc > 1.f ? 1.f : (sc < -1.f ? -1.f : sc);
 }
 

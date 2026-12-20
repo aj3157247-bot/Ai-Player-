@@ -79,7 +79,7 @@ def matchups(mapf, theta, mine, games=60):
 
 
 def save(path, theta, meta):
-    json.dump({"version": 1, "F": NFEAT, "H": 24, "SF": 21, "theta": [float(x) for x in theta], "meta": meta}, open(path, "w"))
+    json.dump({"version": 1, "F": NFEAT, "H": 24, "SF": 13, "theta": [float(x) for x in theta], "meta": meta}, open(path, "w"))
 
 
 def main():
@@ -98,10 +98,8 @@ def main():
     ap.add_argument("--jitter", type=float, default=0.06, help="random +-share on every card's strength per game (so the bot does not exploit tiny simulator errors)")
     ap.add_argument("--speed-jitter", type=float, default=0.05, help="random +-share on unit speeds per game")
     ap.add_argument("--max-gens", type=int, default=10 ** 9)
-    ap.add_argument("--waste-pen", type=float, default=1.0, help="cost of elixir thrown away at 10 (0.0225 per elixir beyond 4, times this; 0 = off)")
     ap.add_argument("--out", default=HERE, help="folder for policy.json / policy_last.json (use a Google Drive folder on Colab)")
     a = ap.parse_args()
-    os.environ["CRSIM_WASTE_PEN"] = str(a.waste_pen)
     os.environ["CRSIM_JITTER"] = str(a.jitter); os.environ["CRSIM_SPEED_JITTER"] = str(a.speed_jitter)
     init_worker()
     nw = a.workers or os.cpu_count() or 1
@@ -116,14 +114,8 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     path_last = os.path.join(a.out, "policy_last.json")
     if os.path.exists(path_last):
-        saved = json.load(open(path_last))
-        candidate = np.array(saved.get("theta", []), dtype=np.float64)
-        if saved.get("F") == NFEAT and len(candidate) == NPARAM:
-            theta = candidate
-            print("resumed from compatible policy_last.json")
-        else:
-            theta = nrng.randn(NPARAM) * 0.15
-            print("old model dimensions differ; starting a fresh model")
+        theta = np.array(json.load(open(path_last))["theta"], dtype=np.float64)
+        print("resumed from policy_last.json")
     else:
         theta = nrng.randn(NPARAM) * 0.15
     m = np.zeros(NPARAM); v = np.zeros(NPARAM); step = 0
