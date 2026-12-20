@@ -1,0 +1,496 @@
+{
+  "integration": "source-vendor-and-android-runtime-import",
+  "firstlight_source": "FL-Royale-main.zip supplied by user",
+  "android_runtime_java": [
+    "AiDeckSettings.java",
+    "AiOpponentPicker.java",
+    "BattlePickerRouter.java",
+    "GameOrtBootstrap.java",
+    "LoopbackProbeSession.java",
+    "OfflineBattleCoordinator.java",
+    "OnDeviceOrtPolicy.java",
+    "RecurrentPolicySession.java"
+  ],
+  "assets": [
+    "ai_catalog.json",
+    "production_tensor_schema_uint8.json",
+    "binding_fullshape_uint8.json"
+  ],
+  "not_present_in_uploaded_fl_zip": [
+    "five trained ONNX checkpoints/model weights",
+    "supported game binaries and downloaded game resources",
+    "generated FAIR observation tensorizer/native bridge/action decoder"
+  ],
+  "integration_status": "Imported source is not yet wired into CrBot/CrBrain; tensor ABI requires 89 FAIR observations plus recurrent state and native action decoding.",
+  "vendored_file_count": 117,
+  "vendored_files": [
+    {
+      "path": "third_party/FL-Royale/.gitattributes",
+      "sha256": "b43b11e38bbfd302b1bcb37ba2c332412158bed8db9494dd6f56b932d0949077"
+    },
+    {
+      "path": "third_party/FL-Royale/.gitignore",
+      "sha256": "2abf7faaecd1c3882e7cd3bd09d48a02d4a1bd28528cbd77ec4002fe8bdf8517"
+    },
+    {
+      "path": "third_party/FL-Royale/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "third_party/FL-Royale/NOTICE",
+      "sha256": "9a05a89065769ade8ff124af24ddd9ccfb53f4d8862d22f778ae735bb7bc0e2f"
+    },
+    {
+      "path": "third_party/FL-Royale/README.md",
+      "sha256": "8ac3412690887917c1b5681270e9ead92215fcef15ddf62f125bec3775138a33"
+    },
+    {
+      "path": "third_party/FL-Royale/README.zh-CN.md",
+      "sha256": "bde5c77f6d922463dadc76ca74b0a017147f28b45f6c9ad8d8eefd9d4f9b0848"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/build.gradle",
+      "sha256": "6f74d1b3ed298231e53c45a533915e9b6090af674c2cb7e823465494e499ec35"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/gradle/wrapper/gradle-wrapper.jar",
+      "sha256": "76805e32c009c0cf0dd5d206bddc9fb22ea42e84db904b764f3047de095493f3"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/gradle/wrapper/gradle-wrapper.properties",
+      "sha256": "3e402c9f5eea1b468cf81ffe552757b0190d0a3ade2ee723e65b643109e9d987"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/gradle.properties",
+      "sha256": "6c20658249e5709b89c7e51fd25cdddd167ece29ee906baeb604db48a27e9387"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/gradlew",
+      "sha256": "3238afb2aed5cb16eb7d6718077e7138059108f007b54179e9cc157c5a6e0e89"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/gradlew.bat",
+      "sha256": "1d297e00bd21de3ace22b4d7f2de1f9dfa858883d66bbf7c1ccbecccec8f4f3b"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/localapp/build.gradle",
+      "sha256": "24bd5662a919955cffad240a627c79c9773382c9d0aa82854a0733c4b246b560"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/localapp/src/main/AndroidManifest.xml",
+      "sha256": "8e581c8e97134b0ffcf1daadfe3559deef994176871c226f7c4201a2fa60c3b3"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/localapp/src/main/java/com/firstlight/localruntime/MainActivity.java",
+      "sha256": "b45366d871165b72e547580df5311ef24ef50e2ae53d0538ec9c447a846b9afd"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/localapp/src/main/java/com/firstlight/offline/LocalBattleRuntime.java",
+      "sha256": "ad0281150f2d12a4211efbf9039750d51772a900f40543a824a3cf126e1002af"
+    },
+    {
+      "path": "third_party/FL-Royale/android_runtime_smoke/settings.gradle",
+      "sha256": "9ca2d539ffbff88d90e2ea2a6b1afa706abe8eb94fca346542b63add651498c3"
+    },
+    {
+      "path": "third_party/FL-Royale/assets/branding/firstlight-icon.png",
+      "sha256": "c8dcbe1aa6747046752b7103d270b479d5ec273385b3f38e21f9da4c59665cd1"
+    },
+    {
+      "path": "third_party/FL-Royale/assets/screenshots/ai-selection.png",
+      "sha256": "605bb73df5573e8613c2510231fc75f0d84a2c69ce9b486d5873cf3f28b29e9e"
+    },
+    {
+      "path": "third_party/FL-Royale/assets/screenshots/deck-editor.png",
+      "sha256": "39c347b29251b256a9307e67134d2941feba0e2f624b641fb7a8fb898277c1cb"
+    },
+    {
+      "path": "third_party/FL-Royale/assets/screenshots/hog-expert-battle.png",
+      "sha256": "77fa9bebf7ce1ce1ad0107b85f678ae867319c2ccd7799c4d68634264efda04b"
+    },
+    {
+      "path": "third_party/FL-Royale/assets/screenshots/lobby.png",
+      "sha256": "011794c3642e8aff4a2229d891c90df57383810d7de13118140156730f92fb9a"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/action_movement_runtime_layout.h",
+      "sha256": "00ec0231fead5efeff9898fd86f894b72b7bc48ba209dc0ac392aa6a21102d76"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/action_movement_runtime_telemetry.inc",
+      "sha256": "be67d9a1658bc8257d870722b1901b34b670cbc3e372c7c27a319de6efd39538"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/battle_picker_bridge.cpp",
+      "sha256": "53248e12f673a66e150a5717a6861d36226d8b662f27c2cf96904d4eb8cb0979"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/battle_picker_bridge.h",
+      "sha256": "427ac4ec712b2b5f6b7c5f9c1f541edf6c972ffbe8cdbe943f619d0b5b4fb08a"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/character_state_runtime_layout.h",
+      "sha256": "a81ee5f0c396f532b9e751d95add292d191ebf475a363cf16de749a4fa773720"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/character_state_runtime_telemetry.inc",
+      "sha256": "993350c1e382c03cff506c16ee3c2d819ed9b639a40770d31712db63ff27eaca"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/cold_clone_adapter.inc",
+      "sha256": "529a5abbb95075b84f07daf3d7831bb8a49e2f93a04fb8c79067d6a314f41334"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/cold_home_scene.inc",
+      "sha256": "c071d859afcd7869d38bf90374eecff755ac3d20232f1ffbca054de6d959df92"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/cold_player_scene.inc",
+      "sha256": "1080781d4b341b8d54310cf6030d54b9ff39a94738b31768202446259cd44438"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/combat_damage_capture.h",
+      "sha256": "5413ed6fedaceccd8cf389cb898a4b5e158318fbbf5274d06890cf8bae7395cb"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/combat_deployment_layout.h",
+      "sha256": "a75fff5a6a00e47da0c891daee88b2e89478a971597f94315c62e7699044087a"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/combat_event_telemetry.inc",
+      "sha256": "eec22278e28a3c69021fb43710c250037b2fd22e8fa540b83d2c681c817828f7"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/combat_impact_capture.h",
+      "sha256": "182460ee2bc05599decfe161838cf07ddbfa6049e6dae15cee3485e1cd2ab538"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/cr_replay_probe.cpp",
+      "sha256": "e87450deed6790fcb284b844dc61e38440e43efb24ee2bd3c2269aae1ab830a6"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/engine_instance.inc",
+      "sha256": "b4acd7df8b19804b4304a22e8ce165e1edec0b268ed9e17e1f06028837d5d83d"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/epoch_ring.h",
+      "sha256": "43090a459ddb31586c8fba61fa9948be14805697ae93ec4e4e9e96d09b105922"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/event_ring_json.h",
+      "sha256": "5cbf4342ec71ddf3747806332b227fb78ee70b66e48bc8151ea40089fccc1ffc"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_ai_deck_button.inc",
+      "sha256": "f30db50039972900af57c87e8551185fe2eb166833ec1b1d3c9c8aaeb41c6679"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_app_jni.inc",
+      "sha256": "a3d3972e4fd8d8b2f9f1f3d2cc86bff4e101bfab03d5bbe6e72d5ceace64b8f0"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_app_scene.inc",
+      "sha256": "369239fb293767ada2f16ef81998ecc7154bd6b32e36649e7f1627337ec2b4fb"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_card_catalog.inc",
+      "sha256": "65388db1988f0b3eb5bc5b8337462f519c9feae822183271e4fea8e5b348fbfc"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_cosmetics.inc",
+      "sha256": "09b497cb6fd3d4c6573a59f7f315b54e3a203d257bd11c3de009cc6b162d4f3a"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_deck_storage.inc",
+      "sha256": "2fefb3a8fe4bfa91bc5d87d38fd4ae064009c10b17c64cc5dd1c1d80608e54b8"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_event_delta.inc",
+      "sha256": "f8de38bbbd39c938968266fca8cc2979e130a3c776d520b7cda3d3a22a5c7216"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_home_navigation.inc",
+      "sha256": "ffdf34ae24fb10104062d18d64b9512cbe84ba1f30f51f177730132d92128080"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_lifecycle.inc",
+      "sha256": "1687b480a81110c8c8ecdd04534044434312cbcdf04f528bf233f731d6ae0934"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/local_runtime_bridge.inc",
+      "sha256": "0543da80c6e3c7803f612f30fdaf6e5ce565af24ee02b7f7b9cbeeb9fb2bab1d"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/main_battle_button_observer.inc",
+      "sha256": "ef21c665b3cf1220f71ab66e1cf244e26fa3976d8328427df6f33760fc729ae4"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/native_call_arm64.S",
+      "sha256": "dadcf4359a4aafbe70b9725da65340ca440eae84306cce3f7c3c3e81c977a86d"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/native_touch_interceptor.cpp",
+      "sha256": "9d2e6a3a652c119ea75d59e0b204266370532d1c117268391f52696f86f97fef"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/native_touch_interceptor.h",
+      "sha256": "6df45bcb25e57a948795406c3d888a6058536e459ae97f9006244327fceeced3"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/native_touch_layout.h",
+      "sha256": "4f0f86535f660df4c4e704ae2c274d4ee9c071e87cba471be2e3fcc1236de7c2"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/native_touch_probe_glue.inc",
+      "sha256": "96696bc89a48d0194f4e2eb9abc82c5a4853f48648e9ef0f7908535bcf154a8d"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/normal_26349_transition_observer.inc",
+      "sha256": "014ff4a2578e318bb17330e0b9b04c2872505e7ea65da8a26675e53becf0f177"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/normal_mode4_origin_observer.inc",
+      "sha256": "7e6b60365a9539fffa0094647f709f0bee4bbb93764c5518ca7d5989732364d3"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/normal_tick_mailbox.inc",
+      "sha256": "accb82a1c6811dca09e208ff0fb9983efaa452700471d875e252e5977813c0b7"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/offline_29789_metadata_observer.inc",
+      "sha256": "655c4830a575ec5b0b5c9fe53c852e84d2e3a1b17c5385db9e5c85c4307d0ab7"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/offline_login_metadata_observer.inc",
+      "sha256": "786e17bccebbfa479abe44db1f0941d8601435f57862bd1606ef3c41cc084af8"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/offline_login_pointer_guard.h",
+      "sha256": "cd4f43e1cf75cef0eb0e1747c5b6ae189f71d3f49128d05a5924033459ff1c21"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/offline_login_state_tick_observer.inc",
+      "sha256": "57c746eada240795225ca84886b79f282961b50f955461ad2778ef2db2153a3b"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/offline_login_synthetic_probe.inc",
+      "sha256": "cbacf4d6cf3f297f7925b2f51ad4278ad253a2d45598ab203384079f7d791550"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/phase_runtime_layout.h",
+      "sha256": "d17027dcdfe7f9a8435db4ebf111f6ec194c6085d3ce17d0c4af1f17ecff63a0"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/phase_runtime_telemetry.inc",
+      "sha256": "308f0aaf2be660b92353570b840c80c9281c7068b808c780cd6e163d03ed2dae"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/probe_hook.h",
+      "sha256": "bf8e9289498a3e3e1deb7407b3558f64ff6d2915203eda9881199f1fe5ed562f"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/probe_json.h",
+      "sha256": "75174ba2516571cca4819196ee539dc85811946a3fd7f50ed11b8d3267a1a8dd"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/remaining_runtime_arm64.S",
+      "sha256": "601897140f81a1f397d93548e7c785c43eaf6f710d9df1b1bfedfe8593c520da"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/remaining_runtime_layout.h",
+      "sha256": "9b8d9544a59dc13a9c147eb46913a295c8c56eb7eff751199c8524dc5456e207"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/remaining_runtime_telemetry.inc",
+      "sha256": "88f802316efe2123d13f58462d4a6670069dead5f5f30f1faaea62ffd8b179b1"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/resident_multimatch.inc",
+      "sha256": "3306eef42508bf6bed70ba669323766a3f4e80d5a4f403aa81c66d8ee5ab253a"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/special_movement_runtime_layout.h",
+      "sha256": "6c816f3f66704c26490b02b1ced43de77bac99e04e8716a5492fc708a98e87b5"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/special_movement_runtime_telemetry.inc",
+      "sha256": "f6f1feac0d15094367f852a884aab6123ca0edc5e5797fe60506fbcb7752e0da"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/tower_troop_runtime_layout.h",
+      "sha256": "c97329f6f77d8ad0d05fc6f14b92c0234646851dc5daf975fcfba5fc0b306172"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/tower_troop_runtime_telemetry.inc",
+      "sha256": "593698b76e4ce752e4b82973cbfb26ffb5990944a61731bc4daf190d1a58234f"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/visibility_runtime_layout.h",
+      "sha256": "15e1e61574941bd545b9534d431e8bc80f3af0a37f4cb985b822d136698764b9"
+    },
+    {
+      "path": "third_party/FL-Royale/baseline/native_runner/probe/visibility_runtime_telemetry.inc",
+      "sha256": "46bd034351082a6358c15c52e23ac17f7690ef1468374bf8382570be3a5eac34"
+    },
+    {
+      "path": "third_party/FL-Royale/build.example.json",
+      "sha256": "e3737d93264ae156d92e69bdb62411bf375f96b8a0c5bced87224d6c3983ad6a"
+    },
+    {
+      "path": "third_party/FL-Royale/config/ai_catalog.json",
+      "sha256": "91104680234e489b21e0c5607a17877c0bf1f855ef4481167293d2eabff4e38b"
+    },
+    {
+      "path": "third_party/FL-Royale/docs/build.md",
+      "sha256": "d1804ed5fca7cb958d807f837dd3efd01b799f1390f1573ae21d4215a769e80c"
+    },
+    {
+      "path": "third_party/FL-Royale/docs/build.zh-CN.md",
+      "sha256": "5a9e2e669c9b633e492eb425a9de41166dafa5b03dbbd45a44635b10c58989ee"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/AiDeckSettings.java",
+      "sha256": "795fbc68942fffcfa581e33e1866cc57cf90dd4a3c240309de312692cd663a3b"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/AiOpponentPicker.java",
+      "sha256": "3b8f0fdd21581e24bd59d14da0e65c91458ec60e30b14c351293c23a65e4d40d"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/BattlePickerRouter.java",
+      "sha256": "3e4e0d889d1abc5f843612b8236c3c51216560a1a2da23a7f069501145236489"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/GameOrtBootstrap.java",
+      "sha256": "753db226a769d7310d3f64116f7028a71fde7781ea811b955bdd7755e916cbb7"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/LoopbackProbeSession.java",
+      "sha256": "59d51ec7a3814317685a86943c4f90f748a8f5b1b0c5e8fe3749814cee592d51"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/OfflineBattleCoordinator.java",
+      "sha256": "5431fb549849053f76103f1d800c5421a6b6c8b21cfc587166fc1fbdd97bb228"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/OnDeviceOrtPolicy.java",
+      "sha256": "6cd47dc04cf497d91ac0cd92302ed45448627e343e068c92aefb2bc58226e8d1"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/java/com/firstlight/offline/RecurrentPolicySession.java",
+      "sha256": "822d4aa9d0ad1ea8f29fae0031d007a8a529f4e97c8dc47faeeccfc485530cd3"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/python/firstlight_numpy.py",
+      "sha256": "5c06a7fba1bc0857c03997ce14ffbfa864285b85ef7e734d06492a4bb8f9f429"
+    },
+    {
+      "path": "third_party/FL-Royale/on_device/python/mobile_fair.py",
+      "sha256": "31f9facea8b9c129cec349125285c2b0f06d13d35b8ca422e1766e7626876d23"
+    },
+    {
+      "path": "third_party/FL-Royale/requirements-build.txt",
+      "sha256": "3fd488872838fef3b4ff432fc816746231c5a26c0b373bb581af0b9f24e7a3b4"
+    },
+    {
+      "path": "third_party/FL-Royale/research/mobile_inference/export_catalog_onnx.py",
+      "sha256": "86adecd6f1bd1ad763f7a34181d34806ca27345966279e0cde399b0e8ef8ab1f"
+    },
+    {
+      "path": "third_party/FL-Royale/research/mobile_inference/mobile_shadow.py",
+      "sha256": "bbcd672c693ad911115bbc98a02c1fa013110fdd6ded45ca1cefd5e5158876d2"
+    },
+    {
+      "path": "third_party/FL-Royale/research/mobile_inference/probe_export.py",
+      "sha256": "b6607faa4b01896385f71d1197654be4d2c5930aab21f846383bf499cd01d1b3"
+    },
+    {
+      "path": "third_party/FL-Royale/research/mobile_inference/production_tensor_schema_uint8.json",
+      "sha256": "2826e28e1bd7bac1642d8b0a6016dd2e501239fce4e280588ce2e2856856ddf6"
+    },
+    {
+      "path": "third_party/FL-Royale/research/mobile_inference/schema.py",
+      "sha256": "1954901c2849142562b9227b561b0561b1138c00103a8c6b77b15a5b7159306a"
+    },
+    {
+      "path": "third_party/FL-Royale/research/runtime_fallback/binding_fullshape_uint8.json",
+      "sha256": "02aae8f21d275e1a4701d6cb6de86922008736cac7923950f1d989d5bc791603"
+    },
+    {
+      "path": "third_party/FL-Royale/research/snapshot_bootstrap_review/cold_clone_diagnostic.cpp",
+      "sha256": "75be039e258f69d8c65ae2817db2ae76d172a86f03e21cbc0a3af07e9ac192b0"
+    },
+    {
+      "path": "third_party/FL-Royale/research/snapshot_bootstrap_review/cold_clone_diagnostic.h",
+      "sha256": "b5164c0fc786f5252e26374e6628c107dbd108bf0d1bde724dfde56a9139b240"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/AndroidManifest.probe.xml",
+      "sha256": "3d9624e5b967f384a0f7828e19ec144e4cd5fc193102f46322e85316b022bdd9"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/build_resource_probe.py",
+      "sha256": "d867c1980a9a655e48a904dec9c85b6955988e93df427b7874a50be4bf457082"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/patch_decoded.py",
+      "sha256": "17ab321e8e890bd3b9cd1c35b778bf8947c9b0c0e7c42dd3ff804f7d3cef8e69"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/src/com/firstlight/offline/ResourceBootstrapActivity.java",
+      "sha256": "34526b0fca2efccd3539dc3e2df6aa2cd5b59db79f15142d6212760a37085eda"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/src/com/firstlight/offline/ResourceProbeActivity.java",
+      "sha256": "1a5c11a293173ac7ef30f85f80421781b5c6be803a6c379b193301f879245619"
+    },
+    {
+      "path": "third_party/FL-Royale/resource_bootstrap/src/com/firstlight/offline/RuntimeUpdateInstaller.java",
+      "sha256": "f4f646b0750c8b06e744aee5ae057d4fa9e8cc649de8a4489cb8eeeecc59a23b"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/build.py",
+      "sha256": "ccf50e080d50178dac738e9b9197e9eb7506ae90e0f692f4aaa3a0480b099408"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/build_config.py",
+      "sha256": "228b2e5a2d8a786642ca6f59d359626e00d330a79618af403823e324df26fd12"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/build_offline_app.ps1",
+      "sha256": "79d3a87ea73d758404a7f04697374ae709e54e978193bc64c1806076a6f04c92"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/export_models.py",
+      "sha256": "191c4abf0b78a2249be98506b7735035e31901f46c9e817439164c55aa573ecd"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/generate_local_cards.py",
+      "sha256": "ee4e28d23968bba887ef921854806d5789339ad2a9327f0e7ef93619df344f05"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/package_runtime_update.py",
+      "sha256": "fda0465d13cb75eb281cb9fa19c40c1c10bec7b862f1eecae19f0320ddcd79d9"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/patch_app_identity.py",
+      "sha256": "e2f42d396a02034af7e97cf7cf61abe4b88a15110c50132672874b442c60e407"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/patch_local_runtime.py",
+      "sha256": "5c8955f208b0269be4285450b298cec6b576d0076b2bda368c98e0f55fdb959c"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/patch_ort_worker.py",
+      "sha256": "062ac88dd307fee9b5c2e22d56fd807ab8fec82011464a50c38787dc36f774dd"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/stage_mobile_semantics.py",
+      "sha256": "f7542b5d88ddccf04d92eed68a1a70a5e1404d78041ecdd577072c9ba95b3e5c"
+    },
+    {
+      "path": "third_party/FL-Royale/tools/test_local_match_configuration.py",
+      "sha256": "f2d82d76b4dc60c1f81373674437794753adb39819ca7e48ab8575f25d64cc32"
+    }
+  ]
+}
