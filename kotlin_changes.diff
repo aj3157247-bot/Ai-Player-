@@ -1,0 +1,64 @@
+diff -ru app_orig/src/main/java/com/clashai/companion/CrBot.kt ap/Ai-Player--main/app/src/main/java/com/clashai/companion/CrBot.kt
+--- app_orig/src/main/java/com/clashai/companion/CrBot.kt	2026-12-20 04:48:57.713501023 +0000
++++ ap/Ai-Player--main/app/src/main/java/com/clashai/companion/CrBot.kt	2026-12-20 04:48:57.727726766 +0000
+@@ -305,7 +305,10 @@
+         }
+         // The screen is read about a second late: without a pause the bot throws several cards at one threat
+         // and is left with no elixir.
+-        if (now - lastSentAt < 2200L) {
++        // While defending, once the previous card has visibly left the hand the next one may follow after about a second
++        // (a fixed 2.2 s let a fast push reach the tower before the second defender was down).
++        val minGap = if (threatNow && sig != lastHandSig) 1100L else 2200L
++        if (now - lastSentAt < minGap) {
+             AdviceLog.info("$head | مکث کوتاه بعد از کارت قبلی")
+             return GameAction.Wait
+         }
+diff -ru app_orig/src/main/java/com/clashai/companion/CrBrain.kt ap/Ai-Player--main/app/src/main/java/com/clashai/companion/CrBrain.kt
+--- app_orig/src/main/java/com/clashai/companion/CrBrain.kt	2026-12-20 04:48:57.713518637 +0000
++++ ap/Ai-Player--main/app/src/main/java/com/clashai/companion/CrBrain.kt	2026-12-20 04:49:12.717413721 +0000
+@@ -651,11 +651,12 @@
+         val closest = group.minByOrNull { it.ty } ?: return null
+         val left = closest.tx < 9
+         var bld = false
++        var dep = 1f
+         var ranged = false
+         var splash = false
+         for (s in info.summons) {
+             val u = units[s.first] ?: continue
+-            if (u.bld) bld = true
++            if (u.bld) { bld = true; dep = Math.max(dep, u.deploy) }
+             if (u.rng >= 4f) ranged = true
+             if (u.area > 0f) splash = true
+         }
+@@ -663,8 +664,12 @@
+         val tx: Int
+         val ty: Int
+         if (bld) {
++            // The building pulls the attackers to the middle, away from the princess tower, and must be standing
++            // (deploy time) before they arrive: the faster they are and the closer, the further back it goes.
++            val spd = units[closest.unit.name]?.spd ?: 1.2f
++            val lead = (spd * (dep + 0.6f) + 2f).toInt()
+             tx = if (left) 8 else 9
+-            ty = 9
++            ty = (closest.ty - lead - 1).coerceIn(7, 10)
+         } else if (ranged) {
+             tx = if (left) 6 else 11
+             ty = (closest.ty - 6).coerceIn(5, 9)
+@@ -1167,6 +1172,8 @@
+                             }
+                         }
+                     }
++                    // Sitting near 10 elixir throws elixir away: the fuller the bar, the less a play has to prove.
++                    if (info.type != "spell" && st.elixir > 8f) net += 0.6f * (st.elixir - 8f)
+                     if (dbl) net += tune.dblAggro
+                     if (lead > 0) net -= tune.leadCaution * lead else if (lead < 0) net += tune.catchUp * (-lead)
+                 }
+@@ -1208,7 +1215,7 @@
+         }
+         // Elixir must not overflow: at (nearly) full elixir something useful is played even when no single play beat the
+         // simulator's bar. A cycle deck used to stand at 10 elixir for minutes while its hand was full.
+-        if (st.elixir >= (if (dbl) 8f else 9f)) {
++        if (st.elixir >= (if (dbl) 7.5f else 8.5f)) {
+             val idle = idlePlay(st, ply, tileSet, enemyElixir, pushLeft)
+             if (idle != null) {
+                 lastExplain = "مغز: جلوگیری از هدررفت اکسیر (" + idle.note + ")"

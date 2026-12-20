@@ -1,0 +1,48 @@
+--- tr/crsim.c.orig	2026-12-20 04:48:05.817329303 +0000
++++ tr/crsim.c	2026-12-20 04:48:18.310571955 +0000
+@@ -107,11 +107,14 @@
+     int hand[2][4], queue[2][4];
+     int kingAct[2];
+     float t, jit[2];
++    float waste[2];   /* elixir thrown away by sitting at 10 */
+     uint64_t rs;
+     HistPlay history[2][32];
+     int history_n[2];
+ } G;
+ 
++static float WASTE_PEN = 1.0f;
++static int WASTE_INIT = 0;
+ static inline uint64_t rnd(G *g) {
+     g->rs ^= g->rs << 13; g->rs ^= g->rs >> 7; g->rs ^= g->rs << 17;
+     return g->rs;
+@@ -1061,6 +1064,8 @@
+     G *gp = (G *)malloc(sizeof(G));
+     G *g = gp;
+     init_game(g, seed);
++    g->waste[0] = g->waste[1] = 0.f;
++    if (!WASTE_INIT) { const char *e = getenv("CRSIM_WASTE_PEN"); if (e) WASTE_PEN = (float)atof(e); WASTE_INIT = 1; }
+     float oppEstimate[2] = {CFG.startElixir, CFG.startElixir};
+     const int *decks[2];
+     decks[seat] = deckA; decks[1 - seat] = deckB;
+@@ -1070,7 +1075,7 @@
+     while (g->t < 300.f && !done) {
+         float rate = elixir_rate(g->t);
+         for (int s = 0; s < 2; s++) {
+-            g->elixir[s] = fminf(10.f, g->elixir[s] + rate * DT);
++            { float raw = g->elixir[s] + rate * DT; float cap = fminf(10.f, raw); g->waste[s] += raw - cap; g->elixir[s] = cap; }
+             oppEstimate[s] = fminf(10.f, oppEstimate[s] + rate * DT);
+         }
+         for (int s = 0; s < 2; s++) {
+@@ -1104,9 +1109,12 @@
+         float w0 = weakest_tower(g, 0), w1 = weakest_tower(g, 1);
+         if (w0 != w1) tie = ((seat == 0 ? w0 > w1 : w1 > w0) ? 1.f : -1.f) * 0.05f;
+     }
++    float wasteA = g->waste[seat];
+     free(gp);
+     *cA = ca; *cB = cb;
+     float sc = (ca - cb) / 3.f + 0.35f * (fa - fb) + tie;
++    /* RoyaleFish-style personal overflow cost: 0.0225 per elixir wasted beyond a grace of 4 (trained seat only) */
++    { float w = wasteA - 4.f; if (w > 0.f) sc -= WASTE_PEN * 0.0225f * w; }
+     return sc > 1.f ? 1.f : (sc < -1.f ? -1.f : sc);
+ }
+ 
