@@ -8,13 +8,13 @@ import java.io.File
 /**
  * The neural policy that was trained OFFLINE in a very fast simulator (the "trainer" folder: Google Colab or any computer;
  * millions of games a day). The phone does not train it, it only runs it: for every card in hand and every candidate place
- * it computes the same 41 numbers the trainer used, a small network scores each, and the best score (or "wait") wins.
+ * it computes the same 33 numbers the trainer used, a small network scores each, and the best score (or "wait") wins.
  *
  * The 33 numbers and the candidate places must stay IDENTICAL to crsim.c / data_pack.py (see the comments there).
  */
 object CrNeural {
-    private const val SF = 21   // 13 state numbers + 8 about the opponent's recent plays (crsim.c history_features)
-    private const val F_IN = 41
+    private const val SF = 13
+    private const val F_IN = 33
     private const val H = 24
     private const val NPARAM = F_IN * H + H + H + 1 + SF + 1
     private const val FILE = "policy.json"
@@ -87,52 +87,6 @@ object CrNeural {
         setEnabled(ctx, false)
     }
 
-    /**
-     * The 8 numbers about the opponent's last plays; the same formula as history_features() in crsim.c.
-     * Like the trainer it looks only at troops and buildings (spells are left out) and at the last 8 of them.
-     */
-    private fun historyFeatures(brain: CrBrain, plays: List<OppPlay>, nowMs: Long, sf: FloatArray, base: Int) {
-        for (k in 0 until 8) sf[base + k] = 0f
-        val all = ArrayList<OppPlay>()
-        for (p in plays) {
-            val info = brain.cardInfo(p.card)
-            if (info != null && info.type == "spell") continue
-            all.add(p)
-        }
-        if (all.isEmpty()) { sf[base + 5] = 1f; return }
-        val h = if (all.size > 32) all.subList(all.size - 32, all.size) else all
-        val total = h.size
-        val n = Math.min(total, 8)
-        val start = total - n
-        var costSum = 0f
-        var recent = 0f
-        var left = 0f
-        var right = 0f
-        var weighted = 0f
-        for (j in 0 until n) {
-            val p = h[start + j]
-            val cost = (if (p.cost > 0) p.cost else 1).toFloat()
-            val age = Math.max(0f, (nowMs - p.at) / 1000f)
-            costSum += cost
-            if (p.x + 0.5f < 9f) left += cost else right += cost
-            if (age <= 8f) recent += cost
-            weighted += cost * Math.exp(-age / 10.0).toFloat()
-        }
-        sf[base] = n / 8f
-        sf[base + 1] = costSum / n / 10f
-        sf[base + 2] = Math.min(recent / 20f, 1f)
-        val lane = left + right
-        sf[base + 3] = if (lane > 0f) (left - right) / lane else 0f
-        if (n >= 2) {
-            val span = (h[total - 1].at - h[start].at) / 1000f
-            sf[base + 4] = Math.min(span / (n - 1) / 10f, 1f)
-        }
-        val last = h[total - 1]
-        sf[base + 5] = Math.min(Math.max(0f, (nowMs - last.at) / 1000f) / 30f, 1f)
-        sf[base + 6] = (if (last.cost > 0) last.cost else 1) / 10f
-        sf[base + 7] = Math.min(weighted / 20f, 1f)
-    }
-
     // ---- the numbers of a card (same formula as data_pack.card_features) ----
 
     private fun featuresOf(brain: CrBrain, name: String, info: SimCard): FloatArray {
@@ -187,7 +141,7 @@ object CrNeural {
     }
 
     /** The play the network wants now, or null (wait). */
-    fun choose(st: CrState, enemyElixir: Float, brain: CrBrain, oppPlays: List<OppPlay> = emptyList(), nowMs: Long = System.currentTimeMillis()): CrPlay? {
+    fun choose(st: CrState, enemyElixir: Float, brain: CrBrain): CrPlay? {
         val th = theta ?: return null
         val m = brain.matchLevel(st)
         val en = ArrayList<V>()
@@ -237,7 +191,6 @@ object CrNeural {
         sf[10] = Math.min(threatR / 10f, 1.5f)
         sf[11] = Math.min(pushL / 10f, 1.5f)
         sf[12] = Math.min(pushR / 10f, 1.5f)
-        historyFeatures(brain, oppPlays, nowMs, sf, 13)
         val ww = F_IN * H + H + H + 1
         var bestS = th[ww + SF]
         for (i in 0 until SF) bestS += th[ww + i] * sf[i]

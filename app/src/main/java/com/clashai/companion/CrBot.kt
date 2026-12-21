@@ -243,10 +243,22 @@ object CrBot {
         val flPlay = if (deckPlay == null && FirstLightClient.enabled(ctx)) FirstLightClient.choose(ctx, st)?.takeUnless { c ->
             (gyOn && st.hand.getOrNull(c.handIndex)?.name in CrGyPlan.reserved) || !(st.ready.getOrNull(c.handIndex) ?: false)
         } else null
-        val neuralOn = CrNeural.isOn(ctx)
+        // The memory network (41 numbers, knows the opponent's recent plays) goes first; the standard network only when it is off.
+        val memOn = CrMemoryNet.isOn(ctx)
+        val memCandidate = if (memOn && deckPlay == null && flPlay == null) try {
+            val mb = brain ?: CrBrain(ctx).also { brain = it }
+            CrMemoryNet.choose(st, enemyElixir, mb, oppElixir.plays.toList(), now)
+        } catch (e: Throwable) {
+            AdviceLog.error("مدل حافظه‌دار ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
+            null
+        } else null
+        val memPlay = memCandidate?.takeUnless { candidate ->
+            gyOn && st.hand.getOrNull(candidate.handIndex)?.name in CrGyPlan.reserved
+        }
+        val neuralOn = CrNeural.isOn(ctx) && !memOn
         val neuralCandidate = if (neuralOn && deckPlay == null && flPlay == null) try {
             val nb = brain ?: CrBrain(ctx).also { brain = it }
-            CrNeural.choose(st, enemyElixir, nb, oppElixir.plays.toList(), now)
+            CrNeural.choose(st, enemyElixir, nb)
         } catch (e: Throwable) {
             AdviceLog.error("شبکهٔ آموزش‌دیده ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
@@ -277,10 +289,10 @@ object CrBot {
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
         // Arbitration is null-safe: an enabled model that abstains is not the same as a chosen action.
         // Specialised Graveyard/Poison rules remain authoritative for their reserved cards.
-        val play = gyPlay ?: flPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+        val play = gyPlay ?: flPlay ?: memPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
             (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
         if (play == null) {
-            AdviceLog.info("$head | صبر" + (if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
+            AdviceLog.info("$head | صبر" + (if (memOn) " | " + CrMemoryNet.lastNote else if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
             return GameAction.Wait
         }
         if (play.handIndex !in 0..3 || play.tx !in 0..17 || play.ty !in 0..31) {

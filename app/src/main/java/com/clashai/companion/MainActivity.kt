@@ -110,6 +110,8 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var showKnow by remember { mutableStateOf(false) }
     var neuralText by remember { mutableStateOf(CrNeural.summary(appCtx)) }
     var neuralOn by remember { mutableStateOf(CrNeural.enabled(appCtx)) }
+    var memText by remember { mutableStateOf(CrMemoryNet.summary(appCtx)) }
+    var memOn by remember { mutableStateOf(CrMemoryNet.enabled(appCtx)) }
     var flOn by remember { mutableStateOf(FirstLightClient.enabled(appCtx)) }
     var flUrl by remember { mutableStateOf(FirstLightClient.url(appCtx)) }
     val policyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -117,6 +119,13 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             val msg = CrNeural.import(appCtx, uri)
             neuralOn = CrNeural.enabled(appCtx)
             neuralText = msg + "\n" + CrNeural.summary(appCtx)
+        }
+    }
+    val memPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val msg = CrMemoryNet.import(appCtx, uri)
+            memOn = CrMemoryNet.enabled(appCtx)
+            memText = msg + "\n" + CrMemoryNet.summary(appCtx)
         }
     }
     var knowDump by remember { mutableStateOf("") }
@@ -314,10 +323,27 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                         Text(neuralText, style = MaterialTheme.typography.bodySmall)
                         OutlinedButton(onClick = { policyPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("وارد کردن policy.json") }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Switch(checked = neuralOn, onCheckedChange = { CrNeural.setEnabled(appCtx, it); neuralOn = it; neuralText = CrNeural.summary(appCtx) })
+                            Switch(checked = neuralOn, onCheckedChange = { CrNeural.setEnabled(appCtx, it); neuralOn = it; if (it) { CrMemoryNet.setEnabled(appCtx, false); memOn = false; memText = CrMemoryNet.summary(appCtx) }; neuralText = CrNeural.summary(appCtx) })
                             Text("به‌جای مغز تصمیم بگیرد")
                         }
                         OutlinedButton(onClick = { CrNeural.remove(appCtx); neuralOn = false; neuralText = CrNeural.summary(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("حذف شبکه") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("شبکهٔ حافظه‌دار جدید (۴۱ ورودی)", style = MaterialTheme.typography.titleMedium)
+                        Text("نسخهٔ حافظه‌دار همان شبکهٔ آموزش‌دیده است، با ۸ عدد اضافه دربارهٔ آخرین کارت‌های حریف (هزینه، سمت، سرعت بازی). فایل را با پوشهٔ trainer_v41 در Colab بساز و اینجا وارد کن. فقط یکی از دو شبکه (معمولی یا حافظه‌دار) تصمیم می‌گیرد؛ هر دو به‌طور پیش‌فرض خاموش‌اند.", style = MaterialTheme.typography.bodySmall)
+                        Text(memText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { memPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("وارد کردن policy_memory.json") }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Switch(checked = memOn, onCheckedChange = {
+                                CrMemoryNet.setEnabled(appCtx, it); memOn = it
+                                if (it) { CrNeural.setEnabled(appCtx, false); neuralOn = false; neuralText = CrNeural.summary(appCtx) }
+                                memText = CrMemoryNet.summary(appCtx)
+                            })
+                            Text("فعال‌سازی مدل حافظه‌دار")
+                        }
+                        OutlinedButton(onClick = { CrMemoryNet.remove(appCtx); memOn = false; memText = CrMemoryNet.summary(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("حذف مدل حافظه‌دار") }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
