@@ -1,0 +1,330 @@
+{
+ "about": "Which troop cards have an evolution and/or a hero form, from the FL Royale pinned card-support table (form_availability: bit0 = evolution, bit1 = hero; totals 42 evolutions / 24 heroes over 122 supported cards, as its README states). Names are given only for card ids 26000000-26000064; the id->name mapping was cross-checked against rarity level offsets (65 of 65 match). Spells, buildings and newer cards are not covered. The table follows FL Royale's game version: Ice Wizard and Electro Wizard (hero) and Giant (evolution) are listed in the app catalogue but not here.",
+ "cards": {
+  "knight": {
+   "id": 26000000,
+   "evo": true,
+   "hero": true
+  },
+  "archers": {
+   "id": 26000001,
+   "evo": true,
+   "hero": false
+  },
+  "goblins": {
+   "id": 26000002,
+   "evo": false,
+   "hero": true
+  },
+  "giant": {
+   "id": 26000003,
+   "evo": false,
+   "hero": true
+  },
+  "pekka": {
+   "id": 26000004,
+   "evo": true,
+   "hero": false
+  },
+  "minions": {
+   "id": 26000005,
+   "evo": false,
+   "hero": false
+  },
+  "balloon": {
+   "id": 26000006,
+   "evo": false,
+   "hero": true
+  },
+  "witch": {
+   "id": 26000007,
+   "evo": true,
+   "hero": false
+  },
+  "barbarians": {
+   "id": 26000008,
+   "evo": true,
+   "hero": false
+  },
+  "golem": {
+   "id": 26000009,
+   "evo": false,
+   "hero": false
+  },
+  "skeletons": {
+   "id": 26000010,
+   "evo": true,
+   "hero": false
+  },
+  "valkyrie": {
+   "id": 26000011,
+   "evo": true,
+   "hero": true
+  },
+  "skeleton_army": {
+   "id": 26000012,
+   "evo": true,
+   "hero": false
+  },
+  "bomber": {
+   "id": 26000013,
+   "evo": true,
+   "hero": false
+  },
+  "musketeer": {
+   "id": 26000014,
+   "evo": true,
+   "hero": true
+  },
+  "baby_dragon": {
+   "id": 26000015,
+   "evo": true,
+   "hero": false
+  },
+  "prince": {
+   "id": 26000016,
+   "evo": false,
+   "hero": false
+  },
+  "wizard": {
+   "id": 26000017,
+   "evo": true,
+   "hero": true
+  },
+  "mini_pekka": {
+   "id": 26000018,
+   "evo": false,
+   "hero": true
+  },
+  "spear_goblins": {
+   "id": 26000019,
+   "evo": false,
+   "hero": false
+  },
+  "giant_skeleton": {
+   "id": 26000020,
+   "evo": false,
+   "hero": false
+  },
+  "hog_rider": {
+   "id": 26000021,
+   "evo": false,
+   "hero": false
+  },
+  "minion_horde": {
+   "id": 26000022,
+   "evo": true,
+   "hero": false
+  },
+  "ice_wizard": {
+   "id": 26000023,
+   "evo": false,
+   "hero": false
+  },
+  "royal_giant": {
+   "id": 26000024,
+   "evo": true,
+   "hero": false
+  },
+  "guards": {
+   "id": 26000025,
+   "evo": false,
+   "hero": false
+  },
+  "princess": {
+   "id": 26000026,
+   "evo": true,
+   "hero": false
+  },
+  "dark_prince": {
+   "id": 26000027,
+   "evo": false,
+   "hero": true
+  },
+  "three_musketeers": {
+   "id": 26000028,
+   "evo": false,
+   "hero": false
+  },
+  "lava_hound": {
+   "id": 26000029,
+   "evo": false,
+   "hero": false
+  },
+  "ice_spirit": {
+   "id": 26000030,
+   "evo": true,
+   "hero": false
+  },
+  "fire_spirit": {
+   "id": 26000031,
+   "evo": false,
+   "hero": false
+  },
+  "miner": {
+   "id": 26000032,
+   "evo": false,
+   "hero": false
+  },
+  "sparky": {
+   "id": 26000033,
+   "evo": false,
+   "hero": false
+  },
+  "bowler": {
+   "id": 26000034,
+   "evo": false,
+   "hero": true
+  },
+  "lumberjack": {
+   "id": 26000035,
+   "evo": true,
+   "hero": false
+  },
+  "battle_ram": {
+   "id": 26000036,
+   "evo": true,
+   "hero": false
+  },
+  "inferno_dragon": {
+   "id": 26000037,
+   "evo": true,
+   "hero": false
+  },
+  "ice_golem": {
+   "id": 26000038,
+   "evo": false,
+   "hero": true
+  },
+  "mega_minion": {
+   "id": 26000039,
+   "evo": false,
+   "hero": true
+  },
+  "dart_goblin": {
+   "id": 26000040,
+   "evo": true,
+   "hero": false
+  },
+  "goblin_gang": {
+   "id": 26000041,
+   "evo": false,
+   "hero": false
+  },
+  "electro_wizard": {
+   "id": 26000042,
+   "evo": false,
+   "hero": false
+  },
+  "elite_barbarians": {
+   "id": 26000043,
+   "evo": true,
+   "hero": false
+  },
+  "hunter": {
+   "id": 26000044,
+   "evo": true,
+   "hero": false
+  },
+  "executioner": {
+   "id": 26000045,
+   "evo": true,
+   "hero": false
+  },
+  "bandit": {
+   "id": 26000046,
+   "evo": false,
+   "hero": false
+  },
+  "royal_recruits": {
+   "id": 26000047,
+   "evo": true,
+   "hero": false
+  },
+  "night_witch": {
+   "id": 26000048,
+   "evo": false,
+   "hero": false
+  },
+  "bats": {
+   "id": 26000049,
+   "evo": true,
+   "hero": false
+  },
+  "royal_ghost": {
+   "id": 26000050,
+   "evo": true,
+   "hero": false
+  },
+  "ram_rider": {
+   "id": 26000051,
+   "evo": false,
+   "hero": false
+  },
+  "zappies": {
+   "id": 26000052,
+   "evo": false,
+   "hero": false
+  },
+  "rascals": {
+   "id": 26000053,
+   "evo": false,
+   "hero": false
+  },
+  "cannon_cart": {
+   "id": 26000054,
+   "evo": false,
+   "hero": false
+  },
+  "mega_knight": {
+   "id": 26000055,
+   "evo": true,
+   "hero": false
+  },
+  "skeleton_barrel": {
+   "id": 26000056,
+   "evo": true,
+   "hero": false
+  },
+  "flying_machine": {
+   "id": 26000057,
+   "evo": false,
+   "hero": false
+  },
+  "wall_breakers": {
+   "id": 26000058,
+   "evo": true,
+   "hero": false
+  },
+  "royal_hogs": {
+   "id": 26000059,
+   "evo": true,
+   "hero": false
+  },
+  "goblin_giant": {
+   "id": 26000060,
+   "evo": true,
+   "hero": false
+  },
+  "fisherman": {
+   "id": 26000061,
+   "evo": false,
+   "hero": false
+  },
+  "magic_archer": {
+   "id": 26000062,
+   "evo": false,
+   "hero": true
+  },
+  "electro_dragon": {
+   "id": 26000063,
+   "evo": true,
+   "hero": false
+  },
+  "firecracker": {
+   "id": 26000064,
+   "evo": true,
+   "hero": false
+  }
+ }
+}
