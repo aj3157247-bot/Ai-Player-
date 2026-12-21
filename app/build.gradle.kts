@@ -14,6 +14,8 @@ android {
         targetSdk = 35
         versionCode = 6
         versionName = "0.6.0-v41"
+        // Phones are arm64: dropping the 32-bit and x86 copies of the ONNX native libraries makes the APK much smaller.
+        ndk { abiFilters.add("arm64-v8a") }
     }
 
     compileOptions {
