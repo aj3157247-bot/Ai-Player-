@@ -39,6 +39,30 @@ object CrRecorder {
     /** When on, the bot's own games (automatic touch) are recorded too. */
     @Volatile var botGames: Boolean = false
 
+    /** Numbers only for the bot's own games: no pictures, so a battle is tens of KB instead of tens of MB. */
+    @Volatile var lite: Boolean = true
+
+    /** One structured line for every card the bot decides to play: who decided, what, and where. */
+    @Synchronized
+    fun noteDecision(src: String, card: String, tx: Int, ty: Int, elixir: Int, threat: Boolean, why: String) {
+        if (!botGames || session == 0L) return
+        try {
+            states.append(JSONObject().put("ms", SystemClock.elapsedRealtime()).put("decision", true)
+                .put("src", src).put("card", card).put("tx", tx).put("ty", ty)
+                .put("elixir", elixir).put("threat", threat).put("why", why.take(120)).toString()).append('\n')
+        } catch (_: Throwable) { }
+    }
+
+    /** win / loss / draw of the battle that just ended (saved with the same file). */
+    @Synchronized
+    fun noteResult(won: Boolean?) {
+        if (!botGames || session == 0L) return
+        try {
+            states.append(JSONObject().put("ms", SystemClock.elapsedRealtime())
+                .put("result", if (won == null) "draw" else if (won) "win" else "loss").toString()).append('\n')
+        } catch (_: Throwable) { }
+    }
+
     /** What the bot said or did; saved between the pictures. */
     @Synchronized
     fun note(message: String) {
@@ -67,6 +91,11 @@ object CrRecorder {
         ctx = context.applicationContext
         if (session == 0L) session = System.currentTimeMillis()
         if (zip == null) open()
+        if (bot && lite) {
+            // The states and notes are what the analysis needs; the pictures are skipped. Saved at the end of a battle (flush).
+            if (now - partAt >= 240_000L) close()
+            return
+        }
 
         val w = minOf(540, frame.width)
         val small = Bitmap.createScaledBitmap(frame, w, frame.height * w / frame.width, true)

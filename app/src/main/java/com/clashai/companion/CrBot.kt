@@ -272,14 +272,22 @@ object CrBot {
         if (gyOn) for (i in 0..3) if (st.hand[i]?.name in CrGyPlan.reserved) st.ready[i] = false
         // If the neural policy is enabled but cannot produce a safe action, do not deadlock
         // the whole decision pipeline: allow the tactical brain and safe policy to act as fallbacks.
-        val brainPlay = if (deckPlay != null || neuralPlay != null || gyPlay != null || flPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
+        // Defence guard: a network trained in a rough simulator is weak at defending (it once put Musketeer and Wizard in the far
+        // lane while a P.E.K.K.A walked up the other one). While an enemy is on our side of the river the tactical brain decides
+        // and the network keeps quiet; the network is still used for openings, counter-pushes and spending spare elixir.
+        val defendNow = st.enemies.any { it.ty <= 16 }
+        val netPlay = memPlay ?: neuralPlay
+        val netYields = netPlay != null && defendNow && b != null
+        val brainPlay = if (deckPlay != null || (netPlay != null && !netYields) || gyPlay != null || flPlay != null) null else try { b?.choose(st, learned, enemyElixir, oppCtx) } catch (e: Throwable) {
             AdviceLog.error("تحلیل مغز عمومی ناموفق بود: ${e.message ?: e.javaClass.simpleName}")
             null
         }
         readySaved.copyInto(st.ready)
+        // When the network yields it still plays if the bar is full and the brain has nothing to do (no wasted elixir).
+        val netUse = if (netYields) { if (brainPlay == null && st.elixir >= 9.5f) netPlay else null } else netPlay
         lastThinkMs = System.currentTimeMillis() - thinkStart
         CrMatchMetrics.recordThink(lastThinkMs)
-        CrMatchMetrics.setMode(if (gyPlay != null) "gy" else if (flPlay != null) "firstlight" else if (neuralPlay != null) "neural" else if (deckPlay != null) "deck" else "brain")
+        CrMatchMetrics.setMode(if (gyPlay != null) "gy" else if (flPlay != null) "firstlight" else if (netUse != null) "neural" else if (deckPlay != null) "deck" else "brain")
         // The learned play alone (without the brain's agreement) is used only when it is a good moment to act.
         val threatNow = st.enemies.any { it.ty <= 16 }
         val learnedOk = learned != null && (threatNow || st.elixir >= 8 || enemyElixir <= 3.5f)
@@ -289,7 +297,7 @@ object CrBot {
         // This keeps the deck-specific behaviour while preventing it from suppressing every other decision source.
         // Arbitration is null-safe: an enabled model that abstains is not the same as a chosen action.
         // Specialised Graveyard/Poison rules remain authoritative for their reserved cards.
-        val play = gyPlay ?: flPlay ?: memPlay ?: neuralPlay ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
+        val play = gyPlay ?: flPlay ?: netUse ?: deckPlay ?: brainPlay ?: (if (learnedOk) learned else null) ?:
             (if (policyAllowed) policy?.choose(st, enemyElixir, b == null, oppCtx) else null)
         if (play == null) {
             AdviceLog.info("$head | صبر" + (if (memOn) " | " + CrMemoryNet.lastNote else if (neuralOn) " | " + CrNeural.lastNote else "") + (if (deckMode && CrDeckPlan.lastWhy.isNotEmpty()) " | " + CrDeckPlan.lastWhy else ""))
@@ -342,6 +350,16 @@ object CrBot {
         vv.holdBlockedUntil = now + 1800L
         AdviceLog.info("$head | انتخاب ${chosenCard.name} | ${play.note} | ${b?.lastExplain ?: ""} | ارسال یک‌جای لمس کارت و زمین")
         vv.notePlay(chosenCard, play.tx, play.ty)
+        val decidedBy = when {
+            play === gyPlay -> "gy"
+            play === flPlay -> "firstlight"
+            play === netUse -> if (memOn) "memory" else "neural"
+            play === deckPlay -> "deck"
+            play === brainPlay -> if (netYields) "brain_guard" else "brain"
+            play === learned -> "learned"
+            else -> "policy"
+        }
+        CrRecorder.noteDecision(decidedBy, chosenCard.name, play.tx, play.ty, st.elixir, defendNow, play.note)
         return GameAction.Play(card[0], card[1], tile[0], tile[1], "${chosenCard.name} ← ${play.note}")
     }
 
@@ -377,10 +395,11 @@ object CrBot {
             }
             val a = sum("ally")
             val e = sum("enemy")
-            if (Math.abs(a - e) < 50f) { CrMatchMetrics.recordResult(null); AdviceLog.info("آمار: " + CrMatchMetrics.summary()); return }
+            if (Math.abs(a - e) < 50f) { CrRecorder.noteResult(null); CrMatchMetrics.recordResult(null); AdviceLog.info("آمار: " + CrMatchMetrics.summary()); return }
             won = a > e
         }
         try { CrLearning.finishMatch(won) } catch (_: Throwable) { }
+        CrRecorder.noteResult(won)
         CrMatchMetrics.recordResult(won)
         AdviceLog.info("آمار: " + CrMatchMetrics.summary())
     }

@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
 private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -> Unit, onStartLearning: (CrRunMode) -> Unit, onStopCapture: () -> Unit, onMatchResult: (Boolean) -> Unit) {
     var localEnabled by remember { mutableStateOf(CrBot.enabled) }
     var recordBot by remember { mutableStateOf(CrRecorder.botGames) }
+    var recordLite by remember { mutableStateOf(CrRecorder.lite) }
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
     var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
@@ -169,6 +170,12 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Spacer(Modifier.weight(1f))
                             Switch(checked = recordBot, onCheckedChange = { recordBot = it; CrRecorder.botGames = it })
                         }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ضبط فقط عدد، بدون تصویر (حجم کم)")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = recordLite, onCheckedChange = { recordLite = it; CrRecorder.lite = it })
+                        }
+                        Text("فایل ضبط بعد از پایان هر بازی در پوشهٔ Download/AiPlayer ذخیره می‌شود.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
