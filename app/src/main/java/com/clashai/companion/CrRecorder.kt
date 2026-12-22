@@ -42,6 +42,9 @@ object CrRecorder {
     /** Numbers only for the bot's own games: no pictures, so a battle is tens of KB instead of tens of MB. */
     @Volatile var lite: Boolean = true
 
+    /** The same for the games YOU play (the hand, the next card and the units read from the screen are still saved). */
+    @Volatile var liteOwn: Boolean = true
+
     /** One structured line for every card the bot decides to play: who decided, what, and where. */
     @Synchronized
     fun noteDecision(src: String, card: String, tx: Int, ty: Int, elixir: Int, threat: Boolean, why: String) {
@@ -97,13 +100,15 @@ object CrRecorder {
             return
         }
 
-        val w = minOf(540, frame.width)
-        val small = Bitmap.createScaledBitmap(frame, w, frame.height * w / frame.width, true)
-        val jpg = ByteArrayOutputStream()
-        small.compress(Bitmap.CompressFormat.JPEG, 65, jpg)
-        if (small !== frame) small.recycle()
         val name = String.format(java.util.Locale.US, "f%06d.jpg", frames++)
-        put(name, jpg.toByteArray())
+        if (bot || !liteOwn) {
+            val w = minOf(540, frame.width)
+            val small = Bitmap.createScaledBitmap(frame, w, frame.height * w / frame.width, true)
+            val jpg = ByteArrayOutputStream()
+            small.compress(Bitmap.CompressFormat.JPEG, 65, jpg)
+            if (small !== frame) small.recycle()
+            put(name, jpg.toByteArray())
+        }
 
         // The vision may be wrong; the pictures are the truth and this shows where it fails.
         val o = JSONObject().put("f", name).put("ms", now).put("w", frame.width).put("h", frame.height)
@@ -122,7 +127,7 @@ object CrRecorder {
         }
         states.append(o.toString()).append('\n')
         if (!bot) AutoTouchService.setLearningBadge(true, "ضبط: $frames")
-        if (bytes >= PART_BYTES || now - partAt >= PART_MS) close()
+        if (bytes >= PART_BYTES || now - partAt >= (if (!bot && liteOwn) 240_000L else PART_MS)) close()
     }
 
     /** Save what has been recorded so far (called at the end of a battle); recording continues in a new part. */

@@ -87,6 +87,7 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
     var localEnabled by remember { mutableStateOf(CrBot.enabled) }
     var recordBot by remember { mutableStateOf(CrRecorder.botGames) }
     var recordLite by remember { mutableStateOf(CrRecorder.lite) }
+    var recordLiteOwn by remember { mutableStateOf(CrRecorder.liteOwn) }
     var touchReady by remember { mutableStateOf(AutoTouchService.instance != null) }
     var status by remember { mutableStateOf(AdviceLog.lastText) }
     var learningStatus by remember { mutableStateOf(CrLearning.summary()) }
@@ -171,11 +172,16 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Switch(checked = recordBot, onCheckedChange = { recordBot = it; CrRecorder.botGames = it })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("ضبط فقط عدد، بدون تصویر (حجم کم)")
+                            Text("ضبط بازی ربات: فقط عدد، بدون تصویر")
                             Spacer(Modifier.weight(1f))
                             Switch(checked = recordLite, onCheckedChange = { recordLite = it; CrRecorder.lite = it })
                         }
-                        Text("فایل ضبط بعد از پایان هر بازی در پوشهٔ Download/AiPlayer ذخیره می‌شود.", style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("ضبط بازی خودم: فقط عدد، بدون تصویر")
+                            Spacer(Modifier.weight(1f))
+                            Switch(checked = recordLiteOwn, onCheckedChange = { recordLiteOwn = it; CrRecorder.liteOwn = it })
+                        }
+                        Text("فایل ضبط در پوشهٔ Download/AiPlayer ذخیره می‌شود.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {
