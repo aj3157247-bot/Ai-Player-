@@ -134,6 +134,18 @@ object CrRecorder {
     @Synchronized
     fun flush() { close() }
 
+    /** A play seen while watching (TV Royale or your own game): saved in record_*.zip like the other recordings. */
+    @Synchronized
+    fun notePlaySeen(context: Context, line: String) {
+        try {
+            ctx = context.applicationContext
+            if (session == 0L) session = System.currentTimeMillis()
+            if (zip == null) open()
+            states.append(line).append('\n')
+            if (SystemClock.elapsedRealtime() - partAt >= 180_000L) close()
+        } catch (_: Throwable) { }
+    }
+
     private fun describe(t: CrTrackInfo) = JSONObject()
         .put("id", t.id).put("unit", t.unit).put("ally", t.ally)
         .put("x", t.x).put("y", t.y).put("born", t.born)

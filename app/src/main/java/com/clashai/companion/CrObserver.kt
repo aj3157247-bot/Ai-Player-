@@ -1,6 +1,8 @@
 package com.aiplayer.companion
 
 import android.graphics.Bitmap
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class CrRunMode { PLAY, LEARN_SELF, LEARN_VIDEO, RECORD }
 
@@ -81,7 +83,7 @@ object CrObserver {
     /** The battle around a play, to judge its effect afterwards. */
     private class Snap(val enemyTowers: Float, val ownTowers: Float, val threats: Int)
 
-    private class Eval(val source: Int, val card: String, val tx: Int, val ty: Int, val feats: FloatArray, val t0: Double, val bottom: Boolean, val before: Snap)
+    private class Eval(val source: Int, val card: String, val tx: Int, val ty: Int, val feats: FloatArray, val t0: Double, val bottom: Boolean, val before: Snap, val field: JSONObject)
 
     private val evals = ArrayList<Eval>()
     private const val JUDGE_AFTER = 8.0
@@ -119,7 +121,9 @@ object CrObserver {
             val e = it.next()
             if (!force && t - e.t0 < JUDGE_AFTER) continue
             it.remove()
-            val mult = if (force) 1f else 1f + 0.6f * reward(e, st)
+            val effect = if (force) 0f else reward(e, st)
+            val mult = 1f + 0.6f * effect
+            writeSeen(e, effect, !force)
             val base = if (e.source == CrPlayMemory.SRC_SELF) 1.2f else 1.0f
             val located = if (e.tx >= 0) 1f else 0.4f
             CrPlayMemory.add(CrPlayMemory.Sample(e.source, e.card, e.tx, e.ty, e.feats, base * located * mult, System.currentTimeMillis()))
@@ -299,8 +303,39 @@ object CrObserver {
     }
 
     private fun save(source: Int, card: String, tx: Int, ty: Int, feats: FloatArray, st: CrState, bottom: Boolean) {
-        evals.add(Eval(source, card, tx, ty, feats, now(), bottom, snap(st, bottom)))
+        evals.add(Eval(source, card, tx, ty, feats, now(), bottom, snap(st, bottom), fieldOf(st, bottom)))
         sessionDetected++
+    }
+
+    /** The field as the player who made the play saw it (the top player's view is mirrored). */
+    private fun fieldOf(st: CrState, bottom: Boolean): JSONObject {
+        fun list(units: List<CrDet>): JSONArray {
+            val a = JSONArray()
+            for (u in units) a.put(JSONArray().put(u.unit.name).put(if (bottom) u.tx else 17 - u.tx).put(if (bottom) u.ty else 31 - u.ty))
+            return a
+        }
+        fun tower(name: String): Double = (st.towers[name] ?: -1f).toDouble()
+        // Mirrored for the top player: their left is our right.
+        val own = if (bottom) listOf("left_ally_princess", "right_ally_princess") else listOf("right_enemy_princess", "left_enemy_princess")
+        val foe = if (bottom) listOf("left_enemy_princess", "right_enemy_princess") else listOf("right_ally_princess", "left_ally_princess")
+        return JSONObject()
+            .put("time", st.timeLeft).put("overtime", st.overtime)
+            .put("elixir", if (bottom && st.handVisible) st.elixir else -1)
+            .put("own", list(if (bottom) st.allies else st.enemies))
+            .put("foe", list(if (bottom) st.enemies else st.allies))
+            .put("own_towers", JSONArray().put(tower(own[0])).put(tower(own[1])))
+            .put("foe_towers", JSONArray().put(tower(foe[0])).put(tower(foe[1])))
+    }
+
+    private fun writeSeen(e: Eval, effect: Float, judged: Boolean) {
+        val ctx = AiSettings.appContext ?: return
+        try {
+            val who = if (e.source == CrPlayMemory.SRC_SELF) "self" else if (e.source == CrPlayMemory.SRC_REPLAY_TOP) "top" else "bottom"
+            val line = JSONObject().put("seen", true).put("ms", System.currentTimeMillis()).put("src", who)
+                .put("card", e.card).put("tx", e.tx).put("ty", e.ty)
+                .put("effect", effect.toDouble()).put("judged", judged).put("field", e.field)
+            CrRecorder.notePlaySeen(ctx, line.toString())
+        } catch (_: Throwable) { }
     }
 
     private fun endBattle(v: CrVision) {
