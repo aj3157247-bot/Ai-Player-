@@ -130,6 +130,13 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
             memText = msg + "\n" + CrMemoryNet.summary(appCtx)
         }
     }
+    var counterText by remember { mutableStateOf(CrCounters.summary(appCtx)) }
+    val counterPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val msg = CrCounters.import(appCtx, uri)
+            counterText = msg + "\n" + CrCounters.summary(appCtx)
+        }
+    }
     var knowDump by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
@@ -357,6 +364,15 @@ private fun AiPlayerHome(onEnableAccessibility: () -> Unit, onStartCapture: () -
                             Text("فعال‌سازی مدل حافظه‌دار")
                         }
                         OutlinedButton(onClick = { CrMemoryNet.remove(appCtx); memOn = false; memText = CrMemoryNet.summary(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("حذف مدل حافظه‌دار") }
+                    }
+                }
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("جدول پاسخ دفاعی", style = MaterialTheme.typography.titleMedium)
+                        Text("از ریپلی‌های واقعی: برنده‌ها در برابر هر حمله چه کارتی و کجا گذاشته‌اند. فقط به مغز تاکتیکی هنگام دفاع کمک می‌کند.", style = MaterialTheme.typography.bodySmall)
+                        Text(counterText, style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { counterPicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("وارد کردن counters.json") }
+                        OutlinedButton(onClick = { CrCounters.remove(appCtx); counterText = CrCounters.summary(appCtx) }, modifier = Modifier.fillMaxWidth()) { Text("حذف جدول") }
                     }
                 }
                 Card(Modifier.fillMaxWidth()) {

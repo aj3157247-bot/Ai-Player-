@@ -1116,6 +1116,17 @@ class CrBrain(ctx: Context) {
                     if ((sy * 18 + sx) in tileSet) cand.add(intArrayOf(sx, sy))
                 }
             }
+            // What the winners of real replays answered this attack with (counters.json), if the user imported it.
+            var pro: CrCounters.Answer? = null
+            if (threat && group.isNotEmpty()) {
+                val front = group.minByOrNull { it.ty } ?: group[0]
+                val unit = front.unit.name
+                val attacker = if (cards.containsKey(unit)) unit else cards.entries.firstOrNull { e -> e.value.type != "spell" && e.value.summons.any { it.first == unit } }?.key ?: unit
+                val appCtx = AiSettings.appContext
+                if (appCtx != null) pro = CrCounters.lookup(appCtx, attacker, front.tx, front.ty, card.name)
+                val a = pro
+                if (a != null && (info.type == "spell" || (a.ty * 18 + a.tx) in tileSet)) cand.add(0, intArrayOf(a.tx, a.ty))
+            }
             if (fastMode && cand.size > 8) {
                 val keep = ArrayList<IntArray>()
                 var q = 0
@@ -1148,6 +1159,9 @@ class CrBrain(ctx: Context) {
                     if (mu < 0.25f) net -= 2f
                 }
                 net -= hold * tune.holdWeight
+                // A card winners use against this attack gains, more when it is put where they put it.
+                val answer = pro
+                if (answer != null) net += if (Math.abs(p[0] - answer.tx) <= 1 && Math.abs(p[1] - answer.ty) <= 1) 1.2f * answer.weight else 0.4f * answer.weight
                 // The learned win/loss preference of this card (bounded to about half an elixir).
                 net += (prefLearned - 1f) * 2.5f
                 // A play of this kind failed in this situation before: it costs what the lesson says.
